@@ -1,3 +1,3 @@
-{"schemaVersion":1,"id":"ember","version":"0.2.0","name":"Ember PvP","environment":"client",
+{"schemaVersion":1,"id":"ember","version":"0.3.0","name":"Cosmic","environment":"client",
 "entrypoints":{"client":["ember.Ember"]},"mixins":["ember.mixins.json"],
 "depends":{"minecraft":"1.21.11","fabric-api":"*"}}

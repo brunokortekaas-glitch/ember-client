@@ -45,12 +45,12 @@ public class Ember implements ClientModInitializer {
         boolean hud() { return defX >= 0; }
     }
 
-    static final int RED = 0xFFC9606A;
-    static final int[] COLORS = {RED, 0xFFE8E8EE, 0xFFD99A66, 0xFFA98BD6, 0xFF78BCD0, 0xFF8CC79A, 0xFFD9C877, 0xFFD68BB4};
+    static final int RED = 0xFF9D4EDD;
+    static final int[] COLORS = {RED, 0xFFE9D5FF, 0xFFC084FC, 0xFFA855F7, 0xFF7C3AED, 0xFFD8B4FE, 0xFF9333EA, 0xFFB794F6};
     static int menuKey = 75; // K
     public static float zoom = 4;
     private static boolean menuHeld;
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("ember.properties");
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("cosmic.properties");
 
     static boolean down(int key) {
         return key > 0 && InputUtil.isKeyPressed(MinecraftClient.getInstance().getWindow(), key);
@@ -93,7 +93,13 @@ public class Ember implements ClientModInitializer {
         if (press && !clicking) clicks.add(now);
         clicking = press;
         while (!clicks.isEmpty() && now - clicks.peek() > 1000) clicks.poll();
-        if (mc.player == null || mc.options.hudHidden || mc.currentScreen instanceof EditScreen || mc.getDebugHud().shouldShowDebugHud()) return;
+        if (mc.player == null || mc.options.hudHidden || mc.currentScreen instanceof EditScreen) return;
+        var font = mc.textRenderer;
+        String tag = "COSMIC";
+        for (Mod m : new Mod[]{Mod.SPRINT, Mod.NO_HURTCAM, Mod.ZOOM}) if (m.on) tag += " | " + m.label;
+        int tx = c.getScaledWindowWidth() - font.getWidth(tag) - 6, ty = c.getScaledWindowHeight() - 16;
+        c.fill(tx - 4, ty - 3, tx + font.getWidth(tag) + 4, ty + 11, 0xC0170B2B);
+        c.drawText(font, tag, tx, ty, 0xFFD8B4FE, true);
         for (Mod m : Mod.values()) if (m.on && m.hud()) draw(c, m, false);
         if (Mod.CROSSHAIR.on) {
             int x = c.getScaledWindowWidth() / 2, y = c.getScaledWindowHeight() / 2;
@@ -144,11 +150,11 @@ public class Ember implements ClientModInitializer {
             case ARROWS -> "Arrows " + count(mc, Items.ARROW);
             case DURABILITY -> {
                 var i = mc.player.getMainHandStack();
-                yield i.isDamageable() ? "Durability " + (i.getMaxDamage() - i.getDamage()) : preview ? "Durability 100" : null;
+                yield i.isDamageable() ? "Durability " + (i.getMaxDamage() - i.getDamage()) : "Durability -";
             }
             case EFFECTS -> {
                 var list = mc.player.getStatusEffects().stream().map(e -> e.getEffectType().value().getName().getString() + " " + e.getDuration() / 20 + "s").toList();
-                yield !list.isEmpty() ? String.join(" | ", list) : preview ? "Speed 30s" : null;
+                yield !list.isEmpty() ? String.join(" | ", list) : "Effects: none";
             }
             case PING -> {
                 var e = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
@@ -157,7 +163,7 @@ public class Ember implements ClientModInitializer {
             case HEALTH -> {
                 var t = target(mc);
                 if (t != null) yield String.format("%s  %.1f HP", t.getName().getString(), t.getHealth() + t.getAbsorptionAmount());
-                yield preview ? "Target  20.0 HP" : null;
+                yield "Target: none";
             }
             default -> null;
         };
@@ -187,7 +193,7 @@ public class Ember implements ClientModInitializer {
         mat.popMatrix();
     }
 
-    static int back(Mod m) { return (0x40 + m.alpha * 0x30) << 24 | 0x14141A; }
+    static int back(Mod m) { return (0x40 + m.alpha * 0x30) << 24 | 0x170B2B; }
 
     private static void key(DrawContext c, Mod m, String s, boolean pressed, int x, int y, int w) {
         var font = MinecraftClient.getInstance().textRenderer;

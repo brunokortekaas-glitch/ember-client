@@ -8,18 +8,11 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.input.CharInput;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 
 public class MenuScreen extends Screen {
     private static final String[] TABS = {"All", "HUD", "PvP", "Visual"};
-    private static final Item[] ICONS = {Items.REDSTONE_TORCH, Items.FILLED_MAP, Items.COMPASS, Items.ENDER_EYE,
-        Items.STONE_BUTTON, Items.CLOCK, Items.REPEATER, Items.GRASS_BLOCK, Items.SUNFLOWER, Items.REDSTONE,
-        Items.FEATHER, Items.GLISTERING_MELON_SLICE, Items.DIAMOND_SWORD, Items.TOTEM_OF_UNDYING, Items.GOLDEN_APPLE,
-        Items.ENDER_PEARL, Items.ARROW, Items.ANVIL, Items.POTION, Items.IRON_BOOTS, Items.SHIELD, Items.SPYGLASS, Items.TARGET};
-    private static final String[] ROWS = {"Enabled", "Keybind", "Colour", "Background", "Background strength",
+    private static final String[] ROWS = {"Enabled", "Keybind", "Purple shade", "Background", "Background strength",
         "Text shadow", "Accent line", "Show label", "Size"};
 
     private Ember.Mod open, menu, waiting;
@@ -28,9 +21,9 @@ public class MenuScreen extends Screen {
     private int tab, scroll, slider = -1, menuX, menuY;
     private long opened = System.currentTimeMillis();
     private float line = 122;
-    private final float[] hover = new float[ICONS.length], lit = new float[ICONS.length];
+    private final float[] hover = new float[Ember.Mod.values().length], lit = new float[Ember.Mod.values().length];
 
-    MenuScreen() { super(Text.literal("Ember")); }
+    MenuScreen() { super(Text.literal("Cosmic")); }
 
     @Override public boolean shouldPause() { return false; }
     @Override public void renderBackground(DrawContext c, int x, int y, float d) {}
@@ -58,10 +51,47 @@ public class MenuScreen extends Screen {
         c.fill(x + 3, y + h - 1, x + w - 3, y + h, col);
     }
 
+    private static void disc(DrawContext c, int cx, int cy, int r, int color) {
+        for (int y = -r; y <= r; y++) {
+            int x = (int) Math.sqrt(r * r - y * y);
+            c.fill(cx - x, cy + y, cx + x + 1, cy + y + 1, color);
+        }
+    }
+
+    // Stars, particles spiralling inward and the black hole they fall into.
+    private static void space(DrawContext c, int w, int h, float time) {
+        c.fill(0, 0, w, h, 0xC006020F);
+        for (int i = 0; i < 110; i++) {
+            int a = 90 + (int) (80 * Math.sin(time * 2 + i));
+            int x = (i * 7919 + 13) % w, y = (i * 6271 + 37) % h;
+            c.fill(x, y, x + 1, y + 1, a << 24 | 0xE9D5FF);
+        }
+        for (int i = 0; i < 260; i++) {
+            float p = (i * 0.618034f + 1 - (time * 0.045f) % 1) % 1;
+            double r = 30 + p * 270, angle = i * 2.39996 + time * 0.35 + (1 - p) * 7;
+            int x = (int) (w / 2 + Math.cos(angle) * r), y = (int) (h / 2 + Math.sin(angle) * r * 0.6);
+            int size = p < 0.4f ? 2 : 1;
+            c.fill(x, y, x + size, y + size, (int) (255 * (1 - p)) << 24 | (p < 0.2f ? 0xF0D9FF : 0xA855F7));
+        }
+        disc(c, w / 2, h / 2, 36, 0x409D4EDD);
+        disc(c, w / 2, h / 2, 31, 0xB0C084FC);
+        disc(c, w / 2, h / 2, 28, 0xFF000000);
+    }
+
+    private static void orb(DrawContext c, int cx, int cy, float time, boolean on) {
+        disc(c, cx, cy, 10, on ? 0xFF9D4EDD : 0xFF4B3A66);
+        disc(c, cx, cy, 7, 0xFF05010C);
+        for (int i = 0; i < 14; i++) {
+            double a = i * 0.45 + (on ? time * 2.5 : 0);
+            int x = cx + (int) (Math.cos(a) * 17), y = cy + (int) (Math.sin(a) * 5);
+            c.fill(x, y, x + 2, y + 2, (on ? 40 + i * 15 : 30 + i * 6) << 24 | 0xD8B4FE);
+        }
+    }
+
     private void text(DrawContext c, String s, int x, int y, int col) { c.drawText(textRenderer, s, x, y, col, false); }
 
     private void toggle(DrawContext c, int x, int y, boolean on) {
-        round(c, x, y, 26, 13, on ? Ember.RED : 0xFF4A4A55);
+        round(c, x, y, 26, 13, on ? Ember.RED : 0xFF46325F);
         round(c, x + (on ? 15 : 2), y + 2, 9, 9, 0xFFFFFFFF);
     }
 
@@ -79,13 +109,15 @@ public class MenuScreen extends Screen {
         var mat = c.getMatrices();
         mat.pushMatrix();
         mat.scale(f, f);
+        float time = (System.currentTimeMillis() % 1000000) / 1000f;
+        space(c, (int) (width / f) + 1, (int) (height / f) + 1, time);
         mat.translate(ox(), oy() + (1 - ease) * 30);
-        round(c, 0, 0, 480, 290, 0xE815151C);
-        round(c, 0, 0, 111, 290, 0xD00E0E13);
+        round(c, 0, 0, 480, 290, 0xB8120822);
+        round(c, 0, 0, 111, 290, 0xC80A0416);
         mat.pushMatrix();
         mat.translate(16f, 16f);
         mat.scale(1.7f, 1.7f);
-        text(c, "EMBER", 0, 0, Ember.RED);
+        text(c, "COSMIC", 0, 0, Ember.RED);
         mat.popMatrix();
         nav(c, "Mods", 50, !settings, mx, my);
         nav(c, "Settings", 76, settings, mx, my);
@@ -95,7 +127,7 @@ public class MenuScreen extends Screen {
             text(c, "< " + open.label, 122, 17, 0xFFFFFFFF);
             for (int i = 0; i < rows(); i++) {
                 int y = 36 + i * 27;
-                round(c, 122, y, 346, 24, 0xFF202029);
+                round(c, 122, y, 346, 24, 0xD01B0F30);
                 text(c, ROWS[i], 132, y + 8, 0xFFE8E8EE);
                 switch (i) {
                     case 0 -> toggle(c, 432, y + 5, open.on);
@@ -104,7 +136,7 @@ public class MenuScreen extends Screen {
                     case 6 -> toggle(c, 432, y + 5, open.border);
                     case 7 -> toggle(c, 432, y + 5, open.title);
                     case 1 -> {
-                        round(c, 370, y + 4, 88, 16, 0xFF33333F);
+                        round(c, 370, y + 4, 88, 16, 0xFF34234F);
                         text(c, waiting == open ? "Press a key..." : name(open.key), 376, y + 8, 0xFFFFFFFF);
                     }
                     case 2 -> {
@@ -115,7 +147,7 @@ public class MenuScreen extends Screen {
                     }
                     default -> {
                         float v = i == 4 ? open.alpha / 3f : (open.scale - 0.5f) / 3.5f;
-                        c.fill(340, y + 11, 440, y + 13, 0xFF4A4A55);
+                        c.fill(340, y + 11, 440, y + 13, 0xFF46325F);
                         c.fill(340, y + 11, 340 + (int) (v * 100), y + 13, Ember.RED);
                         round(c, 336 + (int) (v * 100), y + 8, 8, 8, 0xFFFFFFFF);
                     }
@@ -123,13 +155,13 @@ public class MenuScreen extends Screen {
             }
         } else if (settings) {
             text(c, "Settings", 122, 17, 0xFFFFFFFF);
-            round(c, 122, 36, 346, 24, 0xFF202029);
+            round(c, 122, 36, 346, 24, 0xD01B0F30);
             text(c, "Menu keybind", 132, 44, 0xFFE8E8EE);
-            round(c, 370, 40, 88, 16, 0xFF33333F);
+            round(c, 370, 40, 88, 16, 0xFF34234F);
             text(c, menuKeyWait ? "Press a key..." : name(Ember.menuKey), 376, 44, 0xFFFFFFFF);
         } else {
             text(c, "Mods", 122, 17, 0xFFFFFFFF);
-            round(c, 340, 10, 128, 20, 0xFF24242E);
+            round(c, 340, 10, 128, 20, 0xFF1F1236);
             text(c, search.isEmpty() ? "Type to search..." : search + "_", 348, 16, search.isEmpty() ? 0xFF777782 : 0xFFFFFFFF);
             line += (122 + tab * 58 - line) * step;
             for (int i = 0; i < TABS.length; i++) text(c, TABS[i], 126 + i * 58, 40, i == tab ? 0xFFFFFFFF : 0xFF8A8A96);
@@ -142,26 +174,22 @@ public class MenuScreen extends Screen {
                 hover[n] += ((h ? 1 : 0) - hover[n]) * step;
                 lit[n] += ((m.on ? 1 : 0) - lit[n]) * step;
                 y -= Math.round(hover[n] * 3);
-                round(c, x, y, 82, 68, h ? 0xFF2E2E3A : 0xFF22222C);
-                round(c, x, y + 48, 82, 20, 0xFF3A3A46);
+                round(c, x, y, 82, 68, h ? 0xE02A1748 : 0xD01B0F30);
+                round(c, x, y + 48, 82, 20, 0xFF34234F);
                 int a = (int) (lit[n] * 255);
                 if (a > 3) round(c, x, y + 48, 82, 20, a << 24 | (Ember.RED & 0xFFFFFF));
                 if (m.on) round(c, x + 72, y + 5, 5, 5, Ember.RED);
-                mat.pushMatrix();
-                mat.translate(x + 29f, y + 12f);
-                mat.scale(1.5f, 1.5f);
-                c.drawItem(new ItemStack(ICONS[n]), 0, 0);
-                mat.popMatrix();
+                orb(c, x + 41, y + 24, time, m.on);
                 text(c, m.label, x + 41 - textRenderer.getWidth(m.label) / 2, y + 54, 0xFFFFFFFF);
             }
         }
         if (menu != null) {
             String[] items = {"Open settings", "Set keybind", menu.on ? "Disable" : "Enable", "Reset to default"};
-            round(c, menuX - 1, menuY - 1, 108, 78, 0xFF45454F);
-            round(c, menuX, menuY, 106, 76, 0xFF1A1A22);
+            round(c, menuX - 1, menuY - 1, 108, 78, 0xFF7C3AED);
+            round(c, menuX, menuY, 106, 76, 0xFF120822);
             for (int i = 0; i < 4; i++) {
                 if (mx >= menuX && mx < menuX + 106 && (my - menuY - 2) >= i * 18 && (my - menuY - 2) < i * 18 + 18)
-                    round(c, menuX + 2, menuY + 2 + i * 18, 102, 18, 0xFF30303C);
+                    round(c, menuX + 2, menuY + 2 + i * 18, 102, 18, 0xFF34234F);
                 text(c, items[i], menuX + 8, menuY + 7 + i * 18, i == 3 ? Ember.RED : 0xFFFFFFFF);
             }
         }
