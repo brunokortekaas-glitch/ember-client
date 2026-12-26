@@ -12,9 +12,8 @@ public class GameRendererMixin {
     private void ember$noHurtcam(CallbackInfo ci) {
         if (Ember.Mod.NO_HURTCAM.on) ci.cancel();
     }
-
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
     private void ember$zoom(CallbackInfoReturnable<Float> cir) {
-        if (Ember.zooming()) cir.setReturnValue(cir.getReturnValueF() / 4f);
+        if (Ember.zooming()) cir.setReturnValue(cir.getReturnValueF() / Ember.zoom);
     }
 }

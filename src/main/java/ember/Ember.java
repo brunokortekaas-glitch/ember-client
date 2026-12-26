@@ -5,105 +5,154 @@ import java.nio.file.*;
 import java.util.Properties;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
 
 public class Ember implements ClientModInitializer {
     public enum Mod {
-        ARMOR("Armor HUD"), FPS("FPS"), COORDS("Coordinates"), KEYS("Keystrokes"),
-        HEALTH("Target health"), NO_HURTCAM("No hurtcam"), ZOOM("Zoom (hold key)");
-        public final String label;
+        FPS("FPS", "HUD", 6, 6), COORDS("Coordinates", "HUD", 6, 22), DIRECTION("Direction", "HUD", 6, 38),
+        PING("Ping", "HUD", 6, 54), KEYS("Keystrokes", "HUD", 6, 72),
+        HEALTH("Target health", "PvP", 220, 140), NO_HURTCAM("No hurtcam", "PvP", -1, -1),
+        ZOOM("Scroll zoom", "Visual", -1, -1);
+        final String label, section;
+        final int defX, defY;
         public boolean on = true;
-        KeyBinding key;
-        Mod(String label) { this.label = label; }
+        boolean bg = true;
+        int x, y, color = 0, key = -1, w = 40, h = 12;
+        float scale = 1;
+        boolean held;
+        Mod(String label, String section, int x, int y) {
+            this.label = label; this.section = section; defX = x; defY = y; this.x = x; this.y = y;
+            if (name().equals("ZOOM")) key = 67; // C
+        }
+        boolean hud() { return defX >= 0; }
     }
 
-    static final int RED = 0xFFFF3040, BG = 0xB0101014;
+    static final int RED = 0xFFFF3040;
+    static final int[] COLORS = {RED, 0xFFFFFFFF, 0xFFFF8A20, 0xFFB050FF, 0xFF40D0FF, 0xFF50E070};
+    static int menuKey = 75; // K
+    public static float zoom = 4;
+    private static boolean menuHeld;
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("ember.properties");
-    private static KeyBinding zoomKey;
 
-    public static boolean zooming() { return Mod.ZOOM.on && zoomKey != null && zoomKey.isPressed(); }
+    static boolean down(int key) {
+        return key > 0 && InputUtil.isKeyPressed(MinecraftClient.getInstance().getWindow(), key);
+    }
 
-    static KeyBinding bind(String id, int code, KeyBinding.Category cat) {
-        return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.ember." + id, code, cat));
+    public static boolean zooming() {
+        return Mod.ZOOM.on && MinecraftClient.getInstance().currentScreen == null && down(Mod.ZOOM.key);
     }
 
     @Override
     public void onInitializeClient() {
         load();
-        var cat = KeyBinding.Category.create(Identifier.of("ember", "main"));
-        var menu = bind("menu", GLFW.GLFW_KEY_RIGHT_SHIFT, cat);
-        zoomKey = bind("zoom_hold", GLFW.GLFW_KEY_C, cat);
-        for (Mod m : Mod.values()) m.key = bind(m.name().toLowerCase(), GLFW.GLFW_KEY_UNKNOWN, cat);
-
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (menu.wasPressed()) mc.setScreen(new MenuScreen());
-            for (Mod m : Mod.values()) while (m.key.wasPressed()) { m.on = !m.on; save(); }
+            boolean free = mc.currentScreen == null;
+            boolean m = down(menuKey);
+            if (m && !menuHeld && free) mc.setScreen(new MenuScreen());
+            menuHeld = m;
+            for (Mod mod : Mod.values()) {
+                if (mod == Mod.ZOOM) continue;
+                boolean d = down(mod.key);
+                if (d && !mod.held && free) { mod.on = !mod.on; save(); }
+                mod.held = d;
+            }
         });
-        HudElementRegistry.addLast(Identifier.of("ember", "hud"), (ctx, tick) -> hud(ctx));
+        HudElementRegistry.addLast(Identifier.of("ember", "hud"), (ctx, tick) -> {
+            var mc = MinecraftClient.getInstance();
+            if (mc.currentScreen instanceof EditScreen || mc.getDebugHud().shouldShowDebugHud()) return;
+            for (Mod mod : Mod.values()) if (mod.on && mod.hud()) draw(ctx, mod, false);
+        });
     }
 
-    private static void text(DrawContext c, String s, int x, int y) {
-        var font = MinecraftClient.getInstance().textRenderer;
-        c.fill(x - 2, y - 2, x + font.getWidth(s) + 2, y + 10, BG);
-        c.drawTextWithShadow(font, s, x, y, RED);
+    private static LivingEntity target(MinecraftClient mc) {
+        var from = mc.player.getCameraPosVec(1f);
+        var to = from.add(mc.player.getRotationVec(1f).multiply(20));
+        LivingEntity best = null;
+        double dist = Double.MAX_VALUE;
+        for (Entity e : mc.world.getEntities()) {
+            if (e == mc.player || !(e instanceof LivingEntity l) || l.isInvisible() || !mc.player.canSee(l)) continue;
+            var hit = l.getBoundingBox().raycast(from, to);
+            if (hit.isPresent() && from.squaredDistanceTo(hit.get()) < dist) {
+                best = l;
+                dist = from.squaredDistanceTo(hit.get());
+            }
+        }
+        return best;
     }
 
-    private static void hud(DrawContext c) {
+    static void draw(DrawContext c, Mod m, boolean preview) {
         var mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.getDebugHud().shouldShowDebugHud()) return;
-        int y = 6;
-        if (Mod.FPS.on) { text(c, "FPS " + mc.getCurrentFps(), 6, y); y += 14; }
-        if (Mod.COORDS.on) {
-            text(c, String.format("XYZ %.0f %.0f %.0f", mc.player.getX(), mc.player.getY(), mc.player.getZ()), 6, y);
-            y += 14;
-        }
-        if (Mod.KEYS.on) {
+        if (mc.player == null) return;
+        String s = switch (m) {
+            case FPS -> "FPS " + mc.getCurrentFps();
+            case COORDS -> String.format("XYZ %.0f %.0f %.0f", mc.player.getX(), mc.player.getY(), mc.player.getZ());
+            case DIRECTION -> "Facing " + mc.player.getHorizontalFacing().asString();
+            case PING -> {
+                var e = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
+                yield "Ping " + (e == null ? 0 : e.getLatency()) + " ms";
+            }
+            case HEALTH -> {
+                var t = target(mc);
+                if (t != null) yield String.format("%s  %.1f HP", t.getName().getString(), t.getHealth() + t.getAbsorptionAmount());
+                yield preview ? "Target  20.0 HP" : null;
+            }
+            default -> null;
+        };
+        if (s == null && m != Mod.KEYS) return;
+        var mat = c.getMatrices();
+        mat.pushMatrix();
+        mat.translate((float) m.x, (float) m.y);
+        mat.scale(m.scale, m.scale);
+        if (m == Mod.KEYS) {
             var o = mc.options;
-            KeyBinding[] keys = {o.forwardKey, o.leftKey, o.backKey, o.rightKey, o.jumpKey, o.attackKey, o.useKey};
-            String[] names = {"W", "A", "S", "D", "SPACE", "LMB", "RMB"};
-            int x = 6;
-            for (int i = 0; i < keys.length; i++) {
-                text(c, keys[i].isPressed() ? "[" + names[i] + "]" : " " + names[i] + " ", x, y);
-                x += mc.textRenderer.getWidth("[" + names[i] + "]") + 6;
-            }
+            key(c, m, "W", o.forwardKey.isPressed(), 20, 0, 18);
+            key(c, m, "A", o.leftKey.isPressed(), 0, 20, 18);
+            key(c, m, "S", o.backKey.isPressed(), 20, 20, 18);
+            key(c, m, "D", o.rightKey.isPressed(), 40, 20, 18);
+            key(c, m, "LMB", o.attackKey.isPressed(), 0, 40, 28);
+            key(c, m, "RMB", o.useKey.isPressed(), 30, 40, 28);
+            key(c, m, "SPACE", o.jumpKey.isPressed(), 0, 60, 58);
+            m.w = 58; m.h = 78;
+        } else {
+            m.w = mc.textRenderer.getWidth(s) + 6;
+            m.h = 13;
+            if (m.bg) c.fill(0, 0, m.w, m.h, 0xB0101014);
+            c.drawTextWithShadow(mc.textRenderer, s, 3, 3, COLORS[m.color]);
         }
-        if (Mod.ARMOR.on) {
-            int ay = c.getScaledWindowHeight() - 90;
-            for (var slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND}) {
-                ItemStack s = mc.player.getEquippedStack(slot);
-                if (s.isEmpty()) continue;
-                c.drawItem(s, 6, ay);
-                c.drawStackOverlay(mc.textRenderer, s, 6, ay);
-                if (s.isDamageable()) text(c, "" + (s.getMaxDamage() - s.getDamage()), 26, ay + 4);
-                ay += 17;
-            }
-        }
-        // Visible players only: nothing is shown for invisible targets.
-        if (Mod.HEALTH.on && mc.targetedEntity instanceof PlayerEntity p && !p.isInvisible()) {
-            text(c, String.format("%.1f HP", p.getHealth() + p.getAbsorptionAmount()),
-                c.getScaledWindowWidth() / 2 + 10, c.getScaledWindowHeight() / 2 + 6);
-        }
+        mat.popMatrix();
+    }
+
+    private static void key(DrawContext c, Mod m, String s, boolean pressed, int x, int y, int w) {
+        var font = MinecraftClient.getInstance().textRenderer;
+        if (pressed || m.bg) c.fill(x, y, x + w, y + 18, pressed ? COLORS[m.color] : 0xB0101014);
+        c.drawCenteredTextWithShadow(font, s, x + w / 2, y + 5, pressed ? 0xFF000000 : COLORS[m.color]);
     }
 
     static void load() {
         var p = new Properties();
         try (var in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException ignored) {}
-        for (Mod m : Mod.values()) m.on = Boolean.parseBoolean(p.getProperty(m.name(), "true"));
+        menuKey = Integer.parseInt(p.getProperty("menuKey", "75"));
+        for (Mod m : Mod.values()) {
+            String[] v = p.getProperty("v3." + m.name(), "").split(",");
+            if (v.length != 7) continue;
+            m.on = v[0].equals("true"); m.bg = v[1].equals("true");
+            m.x = Integer.parseInt(v[2]); m.y = Integer.parseInt(v[3]);
+            m.color = Integer.parseInt(v[4]); m.key = Integer.parseInt(v[5]); m.scale = Float.parseFloat(v[6]);
+        }
     }
 
     static void save() {
         var p = new Properties();
-        for (Mod m : Mod.values()) p.setProperty(m.name(), "" + m.on);
+        p.setProperty("menuKey", "" + menuKey);
+        for (Mod m : Mod.values())
+            p.setProperty("v3." + m.name(), m.on + "," + m.bg + "," + m.x + "," + m.y + "," + m.color + "," + m.key + "," + m.scale);
         try (var out = Files.newOutputStream(FILE)) { p.store(out, "Ember"); } catch (IOException ignored) {}
     }
 }
