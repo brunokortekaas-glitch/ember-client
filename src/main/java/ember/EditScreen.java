@@ -7,7 +7,8 @@ import net.minecraft.text.Text;
 
 public class EditScreen extends Screen {
     private Ember.Mod drag;
-    private double dx, dy;
+    private double dx, dy, ax, ay;
+    private boolean sizing, west, north;
 
     EditScreen() { super(Text.literal("Customize HUD")); }
 
@@ -30,18 +31,37 @@ public class EditScreen extends Screen {
             c.fill(m.x - 1, m.y + h, m.x + w + 1, m.y + h + 1, Ember.RED);
             c.fill(m.x - 1, m.y, m.x, m.y + h, Ember.RED);
             c.fill(m.x + w, m.y, m.x + w + 1, m.y + h, Ember.RED);
+            for (int cx : new int[]{m.x, m.x + w}) for (int cy : new int[]{m.y, m.y + h}) c.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFFFFFFFF);
         }
-        c.drawCenteredTextWithShadow(textRenderer, "Drag to move, scroll to resize, Esc to finish", width / 2, 8, 0xFFFFFFFF);
+        c.drawCenteredTextWithShadow(textRenderer, "Drag to move, drag a corner to resize, Esc to finish", width / 2, 8, 0xFFFFFFFF);
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
-        drag = at(click.x(), click.y());
-        if (drag != null) { dx = click.x() - drag.x; dy = click.y() - drag.y; }
+        double x = click.x(), y = click.y();
+        sizing = false;
+        for (var m : Ember.Mod.values()) {
+            if (!m.on || !m.hud()) continue;
+            double r = m.x + m.w * m.scale, b = m.y + m.h * m.scale;
+            boolean w = Math.abs(x - m.x) < 5, e = Math.abs(x - r) < 5, n = Math.abs(y - m.y) < 5, so = Math.abs(y - b) < 5;
+            if ((w || e) && (n || so)) {
+                drag = m; sizing = true; west = w; north = n;
+                ax = w ? r : m.x; ay = n ? b : m.y;
+                return true;
+            }
+        }
+        drag = at(x, y);
+        if (drag != null) { dx = x - drag.x; dy = y - drag.y; }
         return true;
     }
 
     @Override public boolean mouseDragged(Click click, double ox, double oy) {
-        if (drag != null) {
+        if (drag == null) return true;
+        if (sizing) {
+            double size = Math.max(Math.abs(click.x() - ax) / drag.w, Math.abs(click.y() - ay) / drag.h);
+            drag.scale = (float) Math.max(0.5, Math.min(4, size));
+            drag.x = (int) (west ? ax - drag.w * drag.scale : ax);
+            drag.y = (int) (north ? ay - drag.h * drag.scale : ay);
+        } else {
             drag.x = (int) Math.max(0, Math.min(width - 10, click.x() - dx));
             drag.y = (int) Math.max(0, Math.min(height - 10, click.y() - dy));
         }

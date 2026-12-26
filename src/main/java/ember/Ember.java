@@ -5,37 +5,48 @@ import java.nio.file.*;
 import java.util.Properties;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.item.Item;
+import net.minecraft.item.Items;
+import org.lwjgl.glfw.GLFW;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 
 public class Ember implements ClientModInitializer {
     public enum Mod {
-        FPS("FPS", "HUD", 6, 6), COORDS("Coordinates", "HUD", 6, 22), DIRECTION("Direction", "HUD", 6, 38),
-        PING("Ping", "HUD", 6, 54), KEYS("Keystrokes", "HUD", 6, 72),
-        HEALTH("Target health", "PvP", 220, 140), NO_HURTCAM("No hurtcam", "PvP", -1, -1),
-        ZOOM("Scroll zoom", "Visual", -1, -1);
+        FPS("FPS", "HUD", 6, 6), COORDS("Coordinates", "HUD", 6, 24), DIRECTION("Direction", "HUD", 6, 42),
+        PING("Ping", "HUD", 6, 60), KEYS("Keystrokes", "HUD", 6, 80), CLOCK("Clock", "HUD", 6, 164),
+        SESSION("Session time", "HUD", 6, 182), BIOME("Biome", "HUD", 6, 200), DAY("Day counter", "HUD", 6, 218),
+        MEMORY("Memory use", "HUD", 100, 6), SPEED("Speed", "HUD", 100, 24),
+        HEALTH("Target health", "PvP", 220, 140), CPS("CPS", "PvP", 100, 42), TOTEMS("Totem count", "PvP", 100, 60),
+        GAPPLES("Golden apples", "PvP", 100, 78), PEARLS("Ender pearls", "PvP", 100, 96), ARROWS("Arrow count", "PvP", 100, 114),
+        DURABILITY("Held durability", "PvP", 100, 132), EFFECTS("Potion timers", "PvP", 100, 150),
+        SPRINT("Toggle sprint", "PvP", -1, -1), NO_HURTCAM("No hurtcam", "PvP", -1, -1),
+        ZOOM("Scroll zoom", "Visual", -1, -1), CROSSHAIR("Crosshair dot", "Visual", -1, -1);
         final String label, section;
         final int defX, defY;
         public boolean on = true;
-        boolean bg = true;
+        boolean bg = true, shadow = true, border, title = true;
+        int alpha = 2;
         int x, y, color = 0, key = -1, w = 40, h = 12;
         float scale = 1;
         boolean held;
         Mod(String label, String section, int x, int y) {
             this.label = label; this.section = section; defX = x; defY = y; this.x = x; this.y = y;
             if (name().equals("ZOOM")) key = 67; // C
+            on = java.util.List.of("FPS", "COORDS", "PING", "KEYS", "HEALTH", "ZOOM").contains(name());
         }
         boolean hud() { return defX >= 0; }
     }
 
-    static final int RED = 0xFFFF3040;
-    static final int[] COLORS = {RED, 0xFFFFFFFF, 0xFFFF8A20, 0xFFB050FF, 0xFF40D0FF, 0xFF50E070};
+    static final int RED = 0xFFC9606A;
+    static final int[] COLORS = {RED, 0xFFE8E8EE, 0xFFD99A66, 0xFFA98BD6, 0xFF78BCD0, 0xFF8CC79A, 0xFFD9C877, 0xFFD68BB4};
     static int menuKey = 75; // K
     public static float zoom = 4;
     private static boolean menuHeld;
@@ -63,12 +74,38 @@ public class Ember implements ClientModInitializer {
                 if (d && !mod.held && free) { mod.on = !mod.on; save(); }
                 mod.held = d;
             }
+            if (mc.player == null) return;
+            speed = Math.hypot(mc.player.getX() - lastX, mc.player.getZ() - lastZ) * 20;
+            lastX = mc.player.getX(); lastZ = mc.player.getZ();
+            if (Mod.SPRINT.on && free && mc.options.forwardKey.isPressed()) mc.player.setSprinting(mc.player.getHungerManager().getFoodLevel() > 6 && !mc.player.isSneaking() && !mc.player.horizontalCollision && !mc.player.isUsingItem());
         });
-        HudElementRegistry.addLast(Identifier.of("ember", "hud"), (ctx, tick) -> {
-            var mc = MinecraftClient.getInstance();
-            if (mc.currentScreen instanceof EditScreen || mc.getDebugHud().shouldShowDebugHud()) return;
-            for (Mod mod : Mod.values()) if (mod.on && mod.hud()) draw(ctx, mod, false);
-        });
+    }
+
+    private static double lastX, lastZ, speed;
+    private static final long START = System.currentTimeMillis();
+    private static final ArrayDeque<Long> clicks = new ArrayDeque<>();
+    private static boolean clicking;
+
+    public static void hud(DrawContext c) {
+        var mc = MinecraftClient.getInstance();
+        long now = System.currentTimeMillis();
+        boolean press = mc.currentScreen == null && GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS;
+        if (press && !clicking) clicks.add(now);
+        clicking = press;
+        while (!clicks.isEmpty() && now - clicks.peek() > 1000) clicks.poll();
+        if (mc.player == null || mc.options.hudHidden || mc.currentScreen instanceof EditScreen || mc.getDebugHud().shouldShowDebugHud()) return;
+        for (Mod m : Mod.values()) if (m.on && m.hud()) draw(c, m, false);
+        if (Mod.CROSSHAIR.on) {
+            int x = c.getScaledWindowWidth() / 2, y = c.getScaledWindowHeight() / 2;
+            c.fill(x - 1, y - 1, x + 1, y + 1, COLORS[Mod.CROSSHAIR.color]);
+        }
+    }
+
+    private static int count(MinecraftClient mc, Item item) {
+        var inv = mc.player.getInventory();
+        int n = 0;
+        for (int i = 0; i < inv.size(); i++) if (inv.getStack(i).isOf(item)) n += inv.getStack(i).getCount();
+        return n;
     }
 
     private static LivingEntity target(MinecraftClient mc) {
@@ -94,6 +131,25 @@ public class Ember implements ClientModInitializer {
             case FPS -> "FPS " + mc.getCurrentFps();
             case COORDS -> String.format("XYZ %.0f %.0f %.0f", mc.player.getX(), mc.player.getY(), mc.player.getZ());
             case DIRECTION -> "Facing " + mc.player.getHorizontalFacing().asString();
+            case CLOCK -> "Time " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"));
+            case SESSION -> "Session " + (System.currentTimeMillis() - START) / 60000 + " min";
+            case BIOME -> "Biome " + mc.world.getBiome(mc.player.getBlockPos()).getKey().map(k -> k.getValue().getPath()).orElse("?");
+            case DAY -> "Day " + mc.world.getTimeOfDay() / 24000;
+            case MEMORY -> "RAM " + (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1048576 + " MB";
+            case SPEED -> String.format("Speed %.1f b/s", speed);
+            case CPS -> "CPS " + clicks.size();
+            case TOTEMS -> "Totems " + count(mc, Items.TOTEM_OF_UNDYING);
+            case GAPPLES -> "Gapples " + count(mc, Items.GOLDEN_APPLE);
+            case PEARLS -> "Pearls " + count(mc, Items.ENDER_PEARL);
+            case ARROWS -> "Arrows " + count(mc, Items.ARROW);
+            case DURABILITY -> {
+                var i = mc.player.getMainHandStack();
+                yield i.isDamageable() ? "Durability " + (i.getMaxDamage() - i.getDamage()) : preview ? "Durability 100" : null;
+            }
+            case EFFECTS -> {
+                var list = mc.player.getStatusEffects().stream().map(e -> e.getEffectType().value().getName().getString() + " " + e.getDuration() / 20 + "s").toList();
+                yield !list.isEmpty() ? String.join(" | ", list) : preview ? "Speed 30s" : null;
+            }
             case PING -> {
                 var e = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
                 yield "Ping " + (e == null ? 0 : e.getLatency()) + " ms";
@@ -121,18 +177,23 @@ public class Ember implements ClientModInitializer {
             key(c, m, "SPACE", o.jumpKey.isPressed(), 0, 60, 58);
             m.w = 58; m.h = 78;
         } else {
-            m.w = mc.textRenderer.getWidth(s) + 6;
-            m.h = 13;
-            if (m.bg) c.fill(0, 0, m.w, m.h, 0xB0101014);
-            c.drawTextWithShadow(mc.textRenderer, s, 3, 3, COLORS[m.color]);
+            if (!m.title && s.contains(" ")) s = s.substring(s.indexOf(' ') + 1);
+            m.w = mc.textRenderer.getWidth(s) + 10;
+            m.h = 16;
+            if (m.bg) c.fill(0, 0, m.w, m.h, back(m));
+            if (m.border) c.fill(0, 0, 2, m.h, COLORS[m.color]);
+            c.drawText(mc.textRenderer, s, 5, 4, COLORS[m.color], m.shadow);
         }
         mat.popMatrix();
     }
 
+    static int back(Mod m) { return (0x40 + m.alpha * 0x30) << 24 | 0x14141A; }
+
     private static void key(DrawContext c, Mod m, String s, boolean pressed, int x, int y, int w) {
         var font = MinecraftClient.getInstance().textRenderer;
-        if (pressed || m.bg) c.fill(x, y, x + w, y + 18, pressed ? COLORS[m.color] : 0xB0101014);
-        c.drawCenteredTextWithShadow(font, s, x + w / 2, y + 5, pressed ? 0xFF000000 : COLORS[m.color]);
+        if (pressed || m.bg) c.fill(x, y, x + w, y + 18, pressed ? COLORS[m.color] : back(m));
+        if (m.border) c.fill(x, y + 17, x + w, y + 18, COLORS[m.color]);
+        c.drawText(font, s, x + (w - font.getWidth(s)) / 2, y + 5, pressed ? 0xFF14141A : COLORS[m.color], m.shadow && !pressed);
     }
 
     static void load() {
@@ -140,11 +201,12 @@ public class Ember implements ClientModInitializer {
         try (var in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException ignored) {}
         menuKey = Integer.parseInt(p.getProperty("menuKey", "75"));
         for (Mod m : Mod.values()) {
-            String[] v = p.getProperty("v3." + m.name(), "").split(",");
-            if (v.length != 7) continue;
-            m.on = v[0].equals("true"); m.bg = v[1].equals("true");
-            m.x = Integer.parseInt(v[2]); m.y = Integer.parseInt(v[3]);
-            m.color = Integer.parseInt(v[4]); m.key = Integer.parseInt(v[5]); m.scale = Float.parseFloat(v[6]);
+            String[] v = p.getProperty("v4." + m.name(), "").split(",");
+            if (v.length != 11) continue;
+            m.on = v[0].equals("true"); m.bg = v[1].equals("true"); m.shadow = v[2].equals("true");
+            m.border = v[3].equals("true"); m.title = v[4].equals("true");
+            m.x = Integer.parseInt(v[5]); m.y = Integer.parseInt(v[6]); m.color = Integer.parseInt(v[7]);
+            m.key = Integer.parseInt(v[8]); m.scale = Float.parseFloat(v[9]); m.alpha = Integer.parseInt(v[10]);
         }
     }
 
@@ -152,7 +214,7 @@ public class Ember implements ClientModInitializer {
         var p = new Properties();
         p.setProperty("menuKey", "" + menuKey);
         for (Mod m : Mod.values())
-            p.setProperty("v3." + m.name(), m.on + "," + m.bg + "," + m.x + "," + m.y + "," + m.color + "," + m.key + "," + m.scale);
+            p.setProperty("v4." + m.name(), m.on + "," + m.bg + "," + m.shadow + "," + m.border + "," + m.title + "," + m.x + "," + m.y + "," + m.color + "," + m.key + "," + m.scale + "," + m.alpha);
         try (var out = Files.newOutputStream(FILE)) { p.store(out, "Ember"); } catch (IOException ignored) {}
     }
 }
