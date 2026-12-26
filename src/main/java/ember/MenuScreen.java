@@ -1,139 +1,262 @@
 package ember;
 
 import java.util.Arrays;
+import java.util.List;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"HUD", "PvP", "Visual", "Settings"};
-    private String tab = "HUD";
-    private Ember.Mod open;
-    private int waiting; // 0 none, 1 mod key, 2 menu key
-    private int scroll;
-    private final long opened = System.currentTimeMillis();
-    private final float[] knob = new float[Ember.Mod.values().length];
+    private static final String[] TABS = {"All", "HUD", "PvP", "Visual"};
+    private static final Item[] ICONS = {Items.REDSTONE_TORCH, Items.FILLED_MAP, Items.COMPASS, Items.ENDER_EYE,
+        Items.STONE_BUTTON, Items.CLOCK, Items.REPEATER, Items.GRASS_BLOCK, Items.SUNFLOWER, Items.REDSTONE,
+        Items.FEATHER, Items.GLISTERING_MELON_SLICE, Items.DIAMOND_SWORD, Items.TOTEM_OF_UNDYING, Items.GOLDEN_APPLE,
+        Items.ENDER_PEARL, Items.ARROW, Items.ANVIL, Items.POTION, Items.IRON_BOOTS, Items.SHIELD, Items.SPYGLASS, Items.TARGET};
+    private static final String[] ROWS = {"Enabled", "Keybind", "Colour", "Background", "Background strength",
+        "Text shadow", "Accent line", "Show label", "Size"};
+
+    private Ember.Mod open, menu, waiting;
+    private boolean settings, menuKeyWait;
+    private String search = "";
+    private int tab, scroll, slider = -1, menuX, menuY;
+    private long opened = System.currentTimeMillis();
+    private float line = 122;
+    private final float[] hover = new float[ICONS.length], lit = new float[ICONS.length];
 
     MenuScreen() { super(Text.literal("Ember")); }
 
     @Override public boolean shouldPause() { return false; }
     @Override public void renderBackground(DrawContext c, int x, int y, float d) {}
 
-    private String[] rows() {
-        if (open != null) return new String[]{
-            "< Back", "Key: " + (waiting == 1 ? "press a key..." : name(open.key)), "Colour (L next / R previous)",
-            "Background: " + yes(open.bg), "Background strength: " + (open.alpha + 1), "Text shadow: " + yes(open.shadow),
-            "Accent line: " + yes(open.border), "Show label: " + yes(open.title),
-            String.format("Size: %.1f  (L + / R -)", open.scale), "Reset position"};
-        if (tab.equals("Settings")) return new String[]{
-            "Menu key: " + (waiting == 2 ? "press a key..." : name(Ember.menuKey)), "Customize HUD"};
-        return mods().stream().map(m -> m.label).toArray(String[]::new);
+    private float fit() { return Math.min(1f, Math.min(width / 500f, height / 310f)); }
+    private float ox() { return (width / fit() - 480) / 2; }
+    private float oy() { return (height / fit() - 290) / 2; }
+
+    private List<Ember.Mod> mods() {
+        return Arrays.stream(Ember.Mod.values())
+            .filter(m -> (tab == 0 || m.section.equals(TABS[tab])) && m.label.toLowerCase().contains(search.toLowerCase())).toList();
     }
 
-    private static String yes(boolean b) { return b ? "on" : "off"; }
-    private java.util.List<Ember.Mod> mods() { return Arrays.stream(Ember.Mod.values()).filter(m -> m.section.equals(tab)).toList(); }
-    private float fit() { return Math.min(1f, Math.min(width / 440f, height / 280f)); }
-    private int left() { return (int) (width / fit() / 2) - 210; }
-    private int top() { return (int) (height / fit() / 2) - 130; }
+    private int rows() { return open.hud() ? 9 : open == Ember.Mod.CROSSHAIR ? 3 : 2; }
 
     private static String name(int k) {
-        return k < 0 ? "none" : InputUtil.Type.KEYSYM.createFromCode(k).getLocalizedText().getString();
+        return k < 0 ? "None" : InputUtil.Type.KEYSYM.createFromCode(k).getLocalizedText().getString();
+    }
+
+    private static void round(DrawContext c, int x, int y, int w, int h, int col) {
+        c.fill(x + 3, y, x + w - 3, y + 1, col);
+        c.fill(x + 1, y + 1, x + w - 1, y + 3, col);
+        c.fill(x, y + 3, x + w, y + h - 3, col);
+        c.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, col);
+        c.fill(x + 3, y + h - 1, x + w - 3, y + h, col);
+    }
+
+    private void text(DrawContext c, String s, int x, int y, int col) { c.drawText(textRenderer, s, x, y, col, false); }
+
+    private void toggle(DrawContext c, int x, int y, boolean on) {
+        round(c, x, y, 26, 13, on ? Ember.RED : 0xFF4A4A55);
+        round(c, x + (on ? 15 : 2), y + 2, 9, 9, 0xFFFFFFFF);
+    }
+
+    private void nav(DrawContext c, String s, int y, boolean sel, int mx, int my) {
+        boolean h = mx >= 8 && mx < 102 && my >= y && my < y + 22;
+        if (sel || h) round(c, 8, y, 94, 22, sel ? Ember.RED : 0x30FFFFFF);
+        text(c, s, 18, y + 7, sel || h ? 0xFFFFFFFF : 0xFFA5A5B2);
     }
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        float f = fit(), t01 = Math.min(1f, (System.currentTimeMillis() - opened) / 220f);
-        float ease = 1 - (1 - t01) * (1 - t01) * (1 - t01);
-        int l = left(), t = top();
-        double x0 = mx / f, y0 = my / f;
+    public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        float f = fit(), t = Math.min(1f, (System.currentTimeMillis() - opened) / 250f);
+        float ease = 1 - (1 - t) * (1 - t) * (1 - t), step = Math.min(1f, delta * 0.45f);
+        int mx = (int) (mouseX / f - ox()), my = (int) (mouseY / f - oy());
         var mat = c.getMatrices();
         mat.pushMatrix();
         mat.scale(f, f);
-        mat.translate(0f, (1 - ease) * 40);
-        c.fill(l - 2, t - 2, l + 422, t + 262, 0x60000000);
-        c.fill(l, t, l + 420, t + 260, 0xF017171D);
-        c.fill(l, t, l + 110, t + 260, 0xF0111116);
-        c.fill(l, t, l + 420, t + 3, Ember.RED);
-        c.drawTextWithShadow(textRenderer, "EMBER", l + 16, t + 16, Ember.RED);
-        c.drawTextWithShadow(textRenderer, open == null ? tab : open.label, l + 124, t + 16, 0xFFE8E8EE);
-        for (int i = 0; i < TABS.length; i++) {
-            boolean sel = TABS[i].equals(tab);
-            if (sel) c.fill(l + 8, t + 40 + i * 30, l + 102, t + 64 + i * 30, 0x50C9606A);
-            c.drawTextWithShadow(textRenderer, TABS[i], l + (sel ? 24 : 18), t + 48 + i * 30, sel ? 0xFFFFFFFF : 0xFF9999A4);
-        }
-        String[] rows = rows();
-        for (int i = scroll; i < Math.min(rows.length, scroll + 8); i++) {
-            int y = t + 40 + (i - scroll) * 26, x = l + 120;
-            boolean hover = x0 >= x && x0 < l + 410 && y0 >= y && y0 < y + 23;
-            int in = hover ? 3 : 0;
-            c.fill(x, y, l + 410, y + 23, hover ? 0xFF2E2E38 : 0xFF1F1F27);
-            if (hover) c.fill(x, y, x + 2, y + 23, Ember.RED);
-            int color = open != null && i == 2 ? Ember.COLORS[open.color] : 0xFFE8E8EE;
-            c.drawTextWithShadow(textRenderer, rows[i], x + 10 + in, y + 8, color);
-            if (open == null && !tab.equals("Settings")) {
-                var m = mods().get(i);
-                float k = knob[m.ordinal()] += ((m.on ? 1 : 0) - knob[m.ordinal()]) * Math.min(1f, delta * 0.5f);
-                c.fill(l + 374, y + 6, l + 402, y + 17, m.on ? Ember.RED : 0xFF4A4A55);
-                int kx = l + 375 + (int) (k * 17);
-                c.fill(kx, y + 7, kx + 9, y + 16, 0xFFFFFFFF);
+        mat.translate(ox(), oy() + (1 - ease) * 30);
+        round(c, 0, 0, 480, 290, 0xE815151C);
+        round(c, 0, 0, 111, 290, 0xD00E0E13);
+        mat.pushMatrix();
+        mat.translate(16f, 16f);
+        mat.scale(1.7f, 1.7f);
+        text(c, "EMBER", 0, 0, Ember.RED);
+        mat.popMatrix();
+        nav(c, "Mods", 50, !settings, mx, my);
+        nav(c, "Settings", 76, settings, mx, my);
+        nav(c, "Edit HUD", 258, false, mx, my);
+
+        if (open != null) {
+            text(c, "< " + open.label, 122, 17, 0xFFFFFFFF);
+            for (int i = 0; i < rows(); i++) {
+                int y = 36 + i * 27;
+                round(c, 122, y, 346, 24, 0xFF202029);
+                text(c, ROWS[i], 132, y + 8, 0xFFE8E8EE);
+                switch (i) {
+                    case 0 -> toggle(c, 432, y + 5, open.on);
+                    case 3 -> toggle(c, 432, y + 5, open.bg);
+                    case 5 -> toggle(c, 432, y + 5, open.shadow);
+                    case 6 -> toggle(c, 432, y + 5, open.border);
+                    case 7 -> toggle(c, 432, y + 5, open.title);
+                    case 1 -> {
+                        round(c, 370, y + 4, 88, 16, 0xFF33333F);
+                        text(c, waiting == open ? "Press a key..." : name(open.key), 376, y + 8, 0xFFFFFFFF);
+                    }
+                    case 2 -> {
+                        for (int k = 0; k < Ember.COLORS.length; k++) {
+                            if (k == open.color) round(c, 312 + k * 18, y + 4, 16, 16, 0xFFFFFFFF);
+                            round(c, 314 + k * 18, y + 6, 12, 12, Ember.COLORS[k]);
+                        }
+                    }
+                    default -> {
+                        float v = i == 4 ? open.alpha / 3f : (open.scale - 0.5f) / 3.5f;
+                        c.fill(340, y + 11, 440, y + 13, 0xFF4A4A55);
+                        c.fill(340, y + 11, 340 + (int) (v * 100), y + 13, Ember.RED);
+                        round(c, 336 + (int) (v * 100), y + 8, 8, 8, 0xFFFFFFFF);
+                    }
+                }
+            }
+        } else if (settings) {
+            text(c, "Settings", 122, 17, 0xFFFFFFFF);
+            round(c, 122, 36, 346, 24, 0xFF202029);
+            text(c, "Menu keybind", 132, 44, 0xFFE8E8EE);
+            round(c, 370, 40, 88, 16, 0xFF33333F);
+            text(c, menuKeyWait ? "Press a key..." : name(Ember.menuKey), 376, 44, 0xFFFFFFFF);
+        } else {
+            text(c, "Mods", 122, 17, 0xFFFFFFFF);
+            round(c, 340, 10, 128, 20, 0xFF24242E);
+            text(c, search.isEmpty() ? "Type to search..." : search + "_", 348, 16, search.isEmpty() ? 0xFF777782 : 0xFFFFFFFF);
+            line += (122 + tab * 58 - line) * step;
+            for (int i = 0; i < TABS.length; i++) text(c, TABS[i], 126 + i * 58, 40, i == tab ? 0xFFFFFFFF : 0xFF8A8A96);
+            c.fill((int) line, 53, (int) line + 46, 55, Ember.RED);
+            var list = mods();
+            for (int i = scroll * 4; i < Math.min(list.size(), scroll * 4 + 12); i++) {
+                var m = list.get(i);
+                int n = m.ordinal(), x = 122 + (i % 4) * 88, y = 62 + (i / 4 - scroll) * 74;
+                boolean h = menu == null && mx >= x && mx < x + 82 && my >= y && my < y + 68;
+                hover[n] += ((h ? 1 : 0) - hover[n]) * step;
+                lit[n] += ((m.on ? 1 : 0) - lit[n]) * step;
+                y -= Math.round(hover[n] * 3);
+                round(c, x, y, 82, 68, h ? 0xFF2E2E3A : 0xFF22222C);
+                round(c, x, y + 48, 82, 20, 0xFF3A3A46);
+                int a = (int) (lit[n] * 255);
+                if (a > 3) round(c, x, y + 48, 82, 20, a << 24 | (Ember.RED & 0xFFFFFF));
+                if (m.on) round(c, x + 72, y + 5, 5, 5, Ember.RED);
+                mat.pushMatrix();
+                mat.translate(x + 29f, y + 12f);
+                mat.scale(1.5f, 1.5f);
+                c.drawItem(new ItemStack(ICONS[n]), 0, 0);
+                mat.popMatrix();
+                text(c, m.label, x + 41 - textRenderer.getWidth(m.label) / 2, y + 54, 0xFFFFFFFF);
             }
         }
-        c.drawTextWithShadow(textRenderer, "Left: on/off   Right: settings   Scroll: more", l + 124, t + 248, 0xFF777782);
+        if (menu != null) {
+            String[] items = {"Open settings", "Set keybind", menu.on ? "Disable" : "Enable", "Reset to default"};
+            round(c, menuX - 1, menuY - 1, 108, 78, 0xFF45454F);
+            round(c, menuX, menuY, 106, 76, 0xFF1A1A22);
+            for (int i = 0; i < 4; i++) {
+                if (mx >= menuX && mx < menuX + 106 && (my - menuY - 2) >= i * 18 && (my - menuY - 2) < i * 18 + 18)
+                    round(c, menuX + 2, menuY + 2 + i * 18, 102, 18, 0xFF30303C);
+                text(c, items[i], menuX + 8, menuY + 7 + i * 18, i == 3 ? Ember.RED : 0xFFFFFFFF);
+            }
+        }
         mat.popMatrix();
-    }
-
-    @Override public boolean mouseScrolled(double x, double y, double h, double v) {
-        scroll = Math.max(0, Math.min(rows().length - 8, scroll - (int) Math.signum(v)));
-        return true;
     }
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
-        double mx = click.x() / fit(), my = click.y() / fit();
-        int l = left(), t = top();
-        if (my < t + 40) return true;
-        if (mx >= l + 8 && mx < l + 102) {
-            int n = (int) (my - t - 40) / 30;
-            if (n < TABS.length) { tab = TABS[n]; open = null; waiting = 0; scroll = 0; }
-            return true;
-        }
-        int slot = (int) (my - t - 40) / 26, i = slot + scroll;
-        if (mx < l + 120 || mx >= l + 410 || slot >= 8 || i >= rows().length) return true;
-        boolean right = click.button() == 1;
-        int step = right ? -1 : 1;
-        if (open != null) {
-            switch (i) {
-                case 0 -> { open = null; scroll = 0; }
-                case 1 -> waiting = 1;
-                case 2 -> open.color = Math.floorMod(open.color + step, Ember.COLORS.length);
-                case 3 -> open.bg = !open.bg;
-                case 4 -> open.alpha = Math.floorMod(open.alpha + step, 4);
-                case 5 -> open.shadow = !open.shadow;
-                case 6 -> open.border = !open.border;
-                case 7 -> open.title = !open.title;
-                case 8 -> open.scale = Math.max(0.5f, Math.min(4f, open.scale + step * 0.1f));
-                default -> { open.x = open.defX; open.y = open.defY; open.scale = 1; }
+        int mx = (int) (click.x() / fit() - ox()), my = (int) (click.y() / fit() - oy());
+        if (menu != null) {
+            int i = (my - menuY - 2) / 18;
+            if (mx >= menuX && mx < menuX + 106 && my >= menuY + 2 && i < 4) {
+                if (i == 0) open = menu;
+                if (i == 1) { open = menu; waiting = menu; }
+                if (i == 2) menu.on = !menu.on;
+                if (i == 3) {
+                    menu.x = menu.defX; menu.y = menu.defY; menu.scale = 1; menu.color = 0; menu.alpha = 2;
+                    menu.bg = menu.shadow = menu.title = true; menu.border = false;
+                }
+                Ember.save();
             }
-        } else if (tab.equals("Settings")) {
-            if (i == 0) waiting = 2; else client.setScreen(new EditScreen());
+            menu = null;
+        } else if (mx >= 8 && mx < 102) {
+            if (my >= 50 && my < 72) { settings = false; open = null; }
+            if (my >= 76 && my < 98) { settings = true; open = null; }
+            if (my >= 258 && my < 280) client.setScreen(new EditScreen());
+        } else if (open != null) {
+            int i = (my - 36) / 27;
+            if (my < 34) open = null;
+            else if (mx >= 122 && mx < 468 && i < rows()) {
+                switch (i) {
+                    case 0 -> open.on = !open.on;
+                    case 1 -> waiting = open;
+                    case 2 -> { int k = (mx - 312) / 18; if (mx >= 312 && k < Ember.COLORS.length) open.color = k; }
+                    case 3 -> open.bg = !open.bg;
+                    case 5 -> open.shadow = !open.shadow;
+                    case 6 -> open.border = !open.border;
+                    case 7 -> open.title = !open.title;
+                    default -> { slider = i; slide(mx); }
+                }
+                Ember.save();
+            }
+        } else if (settings) {
+            if (mx >= 370 && my >= 40 && my < 56) menuKeyWait = true;
+        } else if (my >= 34 && my < 56) {
+            int n = (mx - 122) / 58;
+            if (mx >= 122 && n < TABS.length) { tab = n; scroll = 0; }
         } else {
-            var m = mods().get(i);
-            if (right) { open = m; scroll = 0; } else m.on = !m.on;
+            var list = mods();
+            for (int i = scroll * 4; i < Math.min(list.size(), scroll * 4 + 12); i++) {
+                int x = 122 + (i % 4) * 88, y = 62 + (i / 4 - scroll) * 74;
+                if (mx < x || mx >= x + 82 || my < y || my >= y + 68) continue;
+                var m = list.get(i);
+                if (click.button() == 1) { menu = m; menuX = Math.min(mx, 370); menuY = Math.min(my, 208); }
+                else { m.on = !m.on; Ember.save(); }
+            }
         }
-        Ember.save();
+        return true;
+    }
+
+    private void slide(double mx) {
+        float v = (float) Math.max(0, Math.min(1, (mx - 340) / 100));
+        if (slider == 4) open.alpha = Math.round(v * 3); else open.scale = 0.5f + v * 3.5f;
+    }
+
+    @Override public boolean mouseDragged(Click click, double dx, double dy) {
+        if (slider >= 0 && open != null) slide(click.x() / fit() - ox());
+        return true;
+    }
+
+    @Override public boolean mouseReleased(Click click) { slider = -1; Ember.save(); return true; }
+
+    @Override public boolean mouseScrolled(double x, double y, double h, double v) {
+        scroll = Math.max(0, Math.min((mods().size() - 1) / 4 - 2, scroll - (int) Math.signum(v)));
+        return true;
+    }
+
+    @Override public boolean charTyped(CharInput input) {
+        if (open == null && !settings && waiting == null && search.length() < 18) { search += input.asString(); scroll = 0; }
         return true;
     }
 
     @Override
     public boolean keyPressed(KeyInput input) {
-        if (waiting == 0) return super.keyPressed(input);
-        int k = input.key() == 256 || input.key() == 259 ? -1 : input.key(); // Esc or Backspace clears
-        if (waiting == 1) open.key = k; else if (k > 0) Ember.menuKey = k;
-        waiting = 0;
-        Ember.save();
-        return true;
+        int code = input.key();
+        if (waiting != null || menuKeyWait) {
+            int k = code == 256 || code == 259 ? -1 : code;
+            if (waiting != null) waiting.key = k; else if (k > 0) Ember.menuKey = k;
+            waiting = null;
+            menuKeyWait = false;
+            Ember.save();
+            return true;
+        }
+        if (code == 259 && !search.isEmpty()) { search = search.substring(0, search.length() - 1); return true; }
+        if (code == 256 && (menu != null || open != null)) { if (menu != null) menu = null; else open = null; return true; }
+        return super.keyPressed(input);
     }
 }
