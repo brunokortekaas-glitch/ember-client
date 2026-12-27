@@ -1,6 +1,8 @@
 package ember;
 
 import java.io.*;
+import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
+import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import java.nio.file.*;
 import java.util.Properties;
 import net.fabricmc.api.ClientModInitializer;
@@ -60,7 +62,8 @@ public class Ember implements ClientModInitializer {
         PEARLCD("Pearl cooldown", "PvP", 300, 232),
         WINGS("Cosmic wings", "Cosmetics", -1, -1),
         HALO("Wizard hat", "Cosmetics", -1, -1),
-        PET("Planet pet", "Cosmetics", -1, -1);
+        PET("Planet pet", "Cosmetics", -1, -1),
+        CAPE("Nebula cape", "Cosmetics", -1, -1), BOOST("FPS boost", "Visual", -1, -1);
         final String label, section;
         final int defX, defY;
         public boolean on = true;
@@ -72,12 +75,17 @@ public class Ember implements ClientModInitializer {
         Mod(String label, String section, int x, int y) {
             this.label = label; this.section = section; defX = x; defY = y; this.x = x; this.y = y;
             if (name().equals("ZOOM")) key = 67; // C
-            on = java.util.List.of("FPS", "COORDS", "PING", "KEYS", "HEALTH", "ZOOM", "ARMOR", "MENDXP", "WINGS", "HALO", "PET").contains(name());
+            on = java.util.List.of("FPS", "COORDS", "PING", "KEYS", "HEALTH", "ZOOM", "ARMOR", "MENDXP", "WINGS", "HALO", "PET", "CAPE").contains(name());
         }
         boolean hud() { return defX >= 0; }
     }
 
-    static final int RED = 0xFF9D4EDD;
+    static final int[] THEMES = {0xFF9D4EDD, 0xFF9D4EDD, 0xFFE0465A, 0xFF55D5FF, 0xFF8A8A94};
+    static final int[] TINTS = {0x000000, 0x120822, 0x120306, 0x030C12, 0x000000};
+    static final String[] THEME_NAMES = {"Void black", "Nebula", "Crimson", "Ice", "Blackout"};
+    static int theme, warnAt = 25;
+    private static String boostOld = "";
+    static int RED = 0xFF9D4EDD;
     static final int[] COLORS = {RED, 0xFFFFFFFF, 0xFFFF5566, 0xFFFFA040, 0xFFFFE066, 0xFF66E090, 0xFF55D5FF, 0xFFFF80D0};
     static int menuKey = 75; // K
     public static float zoom = 4;
@@ -95,6 +103,9 @@ public class Ember implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         load();
+        LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
+            if (renderer instanceof PlayerEntityRenderer r) helper.register(new Cosmetics(r));
+        });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             boolean free = mc.currentScreen == null;
             boolean m = down(menuKey);
@@ -107,7 +118,7 @@ public class Ember implements ClientModInitializer {
                 mod.held = d;
             }
             if (mc.player == null) return;
-            cosmetics(mc);
+            boost(mc);
             speed = Math.hypot(mc.player.getX() - lastX, mc.player.getZ() - lastZ) * 20;
             lastX = mc.player.getX(); lastZ = mc.player.getZ();
             if (Mod.SPRINT.on && free && mc.options.forwardKey.isPressed()) mc.player.setSprinting(mc.player.getHungerManager().getFoodLevel() > 6 && !mc.player.isSneaking() && !mc.player.horizontalCollision && !mc.player.isUsingItem());
@@ -198,7 +209,34 @@ public class Ember implements ClientModInitializer {
         if (shine < w - 12) c.fill(3 + shine, 0, 9 + shine, 1, 0xFFFFFFFF);
     }
 
-    // Mending repairs 2 durability per XP point. Target: the percentage of your healthiest piece.
+    static void theme(int t) { theme = t; RED = THEMES[t]; COLORS[0] = RED; }
+    static int tint() { return TINTS[theme]; }
+
+    // Lowers heavy video settings while on, and puts your own values back when off.
+    private static void boost(MinecraftClient mc) {
+        if (Mod.BOOST.on != boostOld.isEmpty()) return;
+        var o = mc.options;
+        if (Mod.BOOST.on) {
+            boostOld = o.getViewDistance().getValue() + " " + o.getMaxFps().getValue() + " " + o.getEnableVsync().getValue() + " " + o.getEntityShadows().getValue() + " " + o.getEntityDistanceScaling().getValue();
+            o.getViewDistance().setValue(Math.min(8, o.getViewDistance().getValue()));
+            o.getMaxFps().setValue(260);
+            o.getEnableVsync().setValue(false);
+            o.getEntityShadows().setValue(false);
+            o.getEntityDistanceScaling().setValue(0.75);
+        } else {
+            String[] v = boostOld.split(" ");
+            o.getViewDistance().setValue(Integer.parseInt(v[0]));
+            o.getMaxFps().setValue(Integer.parseInt(v[1]));
+            o.getEnableVsync().setValue(Boolean.parseBoolean(v[2]));
+            o.getEntityShadows().setValue(Boolean.parseBoolean(v[3]));
+            o.getEntityDistanceScaling().setValue(Double.parseDouble(v[4]));
+            boostOld = "";
+        }
+        o.write();
+        save();
+    }
+
+    // Vertical armor column: durability under each piece, a red ! when low, mend XP beside it.
     private static void armor(DrawContext c, MinecraftClient mc, Mod m) {
         var slots = new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
         double best = 0;
@@ -206,19 +244,37 @@ public class Ember implements ClientModInitializer {
             var it = mc.player.getEquippedStack(slot);
             if (it.isDamageable()) best = Math.max(best, 1.0 - (double) it.getDamage() / it.getMaxDamage());
         }
-        m.w = 126; m.h = 42;
+        m.w = Mod.MENDXP.on ? 58 : 28; m.h = 118;
         if (m.bg) box(c, m, m.w, m.h);
-        var font = mc.textRenderer;
+        long t = System.currentTimeMillis();
         for (int i = 0; i < 4; i++) {
             var it = mc.player.getEquippedStack(slots[i]);
-            int x = 18 + i * 30;
-            if (!it.isDamageable()) { c.drawCenteredTextWithShadow(font, "-", x, 18, 0xFF77668F); continue; }
-            int left = it.getMaxDamage() - it.getDamage();
+            int y = 5 + i * 28;
+            MenuScreen.round(c, 4, y, 20, 19, 0x50000000);
+            if (!it.isDamageable()) { small(c, "-", 14, y + 7, 0xFF66666F); continue; }
+            int left = it.getMaxDamage() - it.getDamage(), pct = left * 100 / it.getMaxDamage();
+            boolean low = pct <= warnAt;
+            if (low) MenuScreen.round(c, 4, y, 20, 19, (int) (100 + 70 * Math.sin(t / 150.0)) << 24 | 0xFF2035);
+            c.drawItem(it, 6, y + 1);
+            c.fill(6, y + 18, 22, y + 19, 0xFF2A2A31);
+            c.fill(6, y + 18, 6 + 16 * pct / 100, y + 19, low ? 0xFFFF4050 : COLORS[m.color]);
+            small(c, "" + left, 14, y + 21, low ? 0xFFFF6070 : 0xFFE8E8EE);
+            if (low) {
+                MenuScreen.round(c, 19, y - 3, 9, 11, 0xFFFF2035);
+                c.drawText(mc.textRenderer, "!", 23, y - 1, 0xFFFFFFFF, false);
+            }
             int xp = (int) Math.ceil(Math.max(0, best * it.getMaxDamage() - left) / 2);
-            if (Mod.MENDXP.on) c.drawCenteredTextWithShadow(font, xp == 0 ? "OK" : xp + "xp", x, 3, xp == 0 ? 0xFF66E090 : 0xFFFFE066);
-            c.drawItem(it, x - 8, 13);
-            c.drawCenteredTextWithShadow(font, "" + left, x, 31, COLORS[m.color]);
+            if (Mod.MENDXP.on) small(c, xp == 0 ? "OK" : "+" + xp + "xp", 42, y + 7, xp == 0 ? 0xFF66E090 : 0xFFFFE066);
         }
+    }
+
+    private static void small(DrawContext c, String s, int cx, int y, int color) {
+        var mat = c.getMatrices();
+        mat.pushMatrix();
+        mat.translate((float) cx, (float) y);
+        mat.scale(0.65f, 0.65f);
+        c.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer, s, 0, 0, color);
+        mat.popMatrix();
     }
 
     private static String nearest(MinecraftClient mc) {
@@ -397,6 +453,9 @@ public class Ember implements ClientModInitializer {
         var p = new Properties();
         try (var in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException ignored) {}
         menuKey = Integer.parseInt(p.getProperty("menuKey", "75"));
+        theme(Integer.parseInt(p.getProperty("theme", "0")));
+        warnAt = Integer.parseInt(p.getProperty("warnAt", "25"));
+        boostOld = p.getProperty("boostOld", "");
         for (Mod m : Mod.values()) {
             String[] v = p.getProperty("v4." + m.name(), "").split(",");
             if (v.length != 11) continue;
@@ -410,6 +469,9 @@ public class Ember implements ClientModInitializer {
     static void save() {
         var p = new Properties();
         p.setProperty("menuKey", "" + menuKey);
+        p.setProperty("theme", "" + theme);
+        p.setProperty("warnAt", "" + warnAt);
+        p.setProperty("boostOld", boostOld);
         for (Mod m : Mod.values())
             p.setProperty("v4." + m.name(), m.on + "," + m.bg + "," + m.shadow + "," + m.border + "," + m.title + "," + m.x + "," + m.y + "," + m.color + "," + m.key + "," + m.scale + "," + m.alpha);
         try (var out = Files.newOutputStream(FILE)) { p.store(out, "Ember"); } catch (IOException ignored) {}

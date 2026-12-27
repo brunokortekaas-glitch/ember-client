@@ -28,7 +28,7 @@ public class EditScreen extends Screen {
         int px = width - 130, py = height / 2 - 90;
         if (lookX == 0) { lookX = px + 55; lookY = py + 60; }
         c.fill(px, py, px + 110, py + 180, 0x80120822);
-        net.minecraft.client.gui.screen.ingame.InventoryScreen.drawEntity(c, px, py + 20, px + 110, py + 175, 60, 0.0625f, lookX, lookY, client.player);
+        net.minecraft.client.gui.screen.ingame.InventoryScreen.drawEntity(c, px, py + 20, px + 110, py + 175, 46, 0.0625f, lookX, lookY, client.player);
         if (Ember.Mod.HEALTH.on) Ember.pill(c, px + 55, py + 6, client.player.getHealth());
         c.drawCenteredTextWithShadow(textRenderer, "Drag to turn", px + 55, py + 184, 0xFFD8B4FE);
         for (var m : Ember.Mod.values()) {

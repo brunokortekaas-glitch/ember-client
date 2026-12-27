@@ -11,7 +11,7 @@ public final class Space {
     }
 
     static void draw(DrawContext c, int w, int h, float t) {
-        c.fill(0, 0, w, h, 0xD0030108);
+        c.fill(0, 0, w, h, 0xE8000000);
         for (int i = 0; i < 160; i++) {
             int x = (i * 7919 + 13) % w, y = (i * 6271 + 37) % h, a = 110 + (int) (100 * Math.sin(t * 1.7 + i));
             c.fill(x, y, x + (i % 31 == 0 ? 2 : 1), y + (i % 31 == 0 ? 2 : 1), a << 24 | (i % 5 == 0 ? 0xC084FC : 0xF5F0FF));
