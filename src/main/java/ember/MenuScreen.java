@@ -11,8 +11,9 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"All", "HUD", "PvP", "Visual"};
-    private static final String[] ROWS = {"Enabled", "Keybind", "Purple shade", "Background", "Background strength",
+    private static final String[] TABS = {"All", "HUD", "PvP", "Visual", "Cosmetics"};
+    private static final String ICONS = "⚡⌖➤⇅⌨⌚⌛♣☀▦»♥◉☥✿◎➶⚒⚗⇶⛨⊕✛♜✚⚱◈■⚓✺✳❀➴❖≋♨⚛✋⚔☠☕❤⛊★⌂☼⇓⟳❦♛☄";
+    private static final String[] ROWS = {"Enabled", "Keybind", "Colour", "Background", "Background strength",
         "Text shadow", "Accent line", "Show label", "Size"};
 
     private Ember.Mod open, menu, waiting;
@@ -37,13 +38,13 @@ public class MenuScreen extends Screen {
             .filter(m -> (tab == 0 || m.section.equals(TABS[tab])) && m.label.toLowerCase().contains(search.toLowerCase())).toList();
     }
 
-    private int rows() { return open.hud() ? 9 : open == Ember.Mod.CROSSHAIR ? 3 : 2; }
+    private int rows() { return open.hud() ? 9 : open == Ember.Mod.HEALTH ? 5 : open == Ember.Mod.CROSSHAIR || open.section.equals("Cosmetics") ? 3 : 2; }
 
     private static String name(int k) {
         return k < 0 ? "None" : InputUtil.Type.KEYSYM.createFromCode(k).getLocalizedText().getString();
     }
 
-    private static void round(DrawContext c, int x, int y, int w, int h, int col) {
+    static void round(DrawContext c, int x, int y, int w, int h, int col) {
         c.fill(x + 3, y, x + w - 3, y + 1, col);
         c.fill(x + 1, y + 1, x + w - 1, y + 3, col);
         c.fill(x, y + 3, x + w, y + h - 3, col);
@@ -110,10 +111,10 @@ public class MenuScreen extends Screen {
         mat.pushMatrix();
         mat.scale(f, f);
         float time = (System.currentTimeMillis() % 1000000) / 1000f;
-        space(c, (int) (width / f) + 1, (int) (height / f) + 1, time);
+        Space.draw(c, (int) (width / f) + 1, (int) (height / f) + 1, time);
         mat.translate(ox(), oy() + (1 - ease) * 30);
-        round(c, 0, 0, 480, 290, 0xB8120822);
-        round(c, 0, 0, 111, 290, 0xC80A0416);
+        round(c, 0, 0, 480, 290, 0x8A07030F);
+        round(c, 0, 0, 111, 290, 0xA0030108);
         mat.pushMatrix();
         mat.translate(16f, 16f);
         mat.scale(1.7f, 1.7f);
@@ -122,12 +123,13 @@ public class MenuScreen extends Screen {
         nav(c, "Mods", 50, !settings, mx, my);
         nav(c, "Settings", 76, settings, mx, my);
         nav(c, "Edit HUD", 258, false, mx, my);
+        Space.hole(c, 55, 180, 13, 160, time);
 
         if (open != null) {
             text(c, "< " + open.label, 122, 17, 0xFFFFFFFF);
             for (int i = 0; i < rows(); i++) {
                 int y = 36 + i * 27;
-                round(c, 122, y, 346, 24, 0xD01B0F30);
+                round(c, 122, y, 346, 24, 0xA00C0618);
                 text(c, ROWS[i], 132, y + 8, 0xFFE8E8EE);
                 switch (i) {
                     case 0 -> toggle(c, 432, y + 5, open.on);
@@ -155,7 +157,7 @@ public class MenuScreen extends Screen {
             }
         } else if (settings) {
             text(c, "Settings", 122, 17, 0xFFFFFFFF);
-            round(c, 122, 36, 346, 24, 0xD01B0F30);
+            round(c, 122, 36, 346, 24, 0xA00C0618);
             text(c, "Menu keybind", 132, 44, 0xFFE8E8EE);
             round(c, 370, 40, 88, 16, 0xFF34234F);
             text(c, menuKeyWait ? "Press a key..." : name(Ember.menuKey), 376, 44, 0xFFFFFFFF);
@@ -174,12 +176,18 @@ public class MenuScreen extends Screen {
                 hover[n] += ((h ? 1 : 0) - hover[n]) * step;
                 lit[n] += ((m.on ? 1 : 0) - lit[n]) * step;
                 y -= Math.round(hover[n] * 3);
-                round(c, x, y, 82, 68, h ? 0xE02A1748 : 0xD01B0F30);
+                round(c, x, y, 82, 68, h ? 0xC02A1748 : 0xA00C0618);
                 round(c, x, y + 48, 82, 20, 0xFF34234F);
                 int a = (int) (lit[n] * 255);
                 if (a > 3) round(c, x, y + 48, 82, 20, a << 24 | (Ember.RED & 0xFFFFFF));
                 if (m.on) round(c, x + 72, y + 5, 5, 5, Ember.RED);
-                orb(c, x + 41, y + 24, time, m.on);
+                String icon = String.valueOf(ICONS.charAt(n));
+                float size = 2.6f + hover[n] * 0.4f;
+                mat.pushMatrix();
+                mat.translate(x + 41 - textRenderer.getWidth(icon) * size / 2, y + 25 - 4.5f * size);
+                mat.scale(size, size);
+                text(c, icon, 0, 0, m.on ? 0xFFFFFFFF : 0xFF8F86A8);
+                mat.popMatrix();
                 text(c, m.label, x + 41 - textRenderer.getWidth(m.label) / 2, y + 54, 0xFFFFFFFF);
             }
         }

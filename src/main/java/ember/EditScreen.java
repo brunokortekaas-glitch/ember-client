@@ -7,6 +7,8 @@ import net.minecraft.text.Text;
 
 public class EditScreen extends Screen {
     private Ember.Mod drag;
+    private boolean turning;
+    private float lookX, lookY;
     private double dx, dy, ax, ay;
     private boolean sizing, west, north;
 
@@ -23,6 +25,12 @@ public class EditScreen extends Screen {
 
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
+        int px = width - 130, py = height / 2 - 90;
+        if (lookX == 0) { lookX = px + 55; lookY = py + 60; }
+        c.fill(px, py, px + 110, py + 180, 0x80120822);
+        net.minecraft.client.gui.screen.ingame.InventoryScreen.drawEntity(c, px, py + 20, px + 110, py + 175, 60, 0.0625f, lookX, lookY, client.player);
+        if (Ember.Mod.HEALTH.on) Ember.pill(c, px + 55, py + 6, client.player.getHealth());
+        c.drawCenteredTextWithShadow(textRenderer, "Drag to turn", px + 55, py + 184, 0xFFD8B4FE);
         for (var m : Ember.Mod.values()) {
             if (!m.on || !m.hud()) continue;
             Ember.draw(c, m, true);
@@ -38,6 +46,8 @@ public class EditScreen extends Screen {
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
         double x = click.x(), y = click.y();
+        turning = x >= width - 130 && x < width - 20 && y >= height / 2 - 90 && y < height / 2 + 90;
+        if (turning) return true;
         sizing = false;
         for (var m : Ember.Mod.values()) {
             if (!m.on || !m.hud()) continue;
@@ -55,6 +65,7 @@ public class EditScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(Click click, double ox, double oy) {
+        if (turning) { lookX = (float) click.x(); lookY = (float) click.y(); }
         if (drag == null) return true;
         if (sizing) {
             double size = Math.max(Math.abs(click.x() - ax) / drag.w, Math.abs(click.y() - ay) / drag.h);
@@ -68,7 +79,7 @@ public class EditScreen extends Screen {
         return true;
     }
 
-    @Override public boolean mouseReleased(Click click) { drag = null; Ember.save(); return true; }
+    @Override public boolean mouseReleased(Click click) { turning = false; drag = null; Ember.save(); return true; }
 
     @Override public boolean mouseScrolled(double x, double y, double h, double v) {
         var m = at(x, y);

@@ -12,6 +12,10 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.world.World;
 import net.minecraft.item.Items;
 import org.lwjgl.glfw.GLFW;
 import java.time.LocalTime;
@@ -24,29 +28,57 @@ public class Ember implements ClientModInitializer {
         PING("Ping", "HUD", 6, 60), KEYS("Keystrokes", "HUD", 6, 80), CLOCK("Clock", "HUD", 6, 164),
         SESSION("Session time", "HUD", 6, 182), BIOME("Biome", "HUD", 6, 200), DAY("Day counter", "HUD", 6, 218),
         MEMORY("Memory use", "HUD", 100, 6), SPEED("Speed", "HUD", 100, 24),
-        HEALTH("Target health", "PvP", 220, 140), CPS("CPS", "PvP", 100, 42), TOTEMS("Totem count", "PvP", 100, 60),
+        HEALTH("Health tags", "PvP", -1, -1), CPS("CPS", "PvP", 100, 42), TOTEMS("Totem count", "PvP", 100, 60),
         GAPPLES("Golden apples", "PvP", 100, 78), PEARLS("Ender pearls", "PvP", 100, 96), ARROWS("Arrow count", "PvP", 100, 114),
         DURABILITY("Held durability", "PvP", 100, 132), EFFECTS("Potion timers", "PvP", 100, 150),
         SPRINT("Toggle sprint", "PvP", -1, -1), NO_HURTCAM("No hurtcam", "PvP", -1, -1),
-        ZOOM("Scroll zoom", "Visual", -1, -1), CROSSHAIR("Crosshair dot", "Visual", -1, -1);
+        ZOOM("Scroll zoom", "Visual", -1, -1), CROSSHAIR("Crosshair dot", "Visual", -1, -1),
+        ARMOR("Armor HUD", "PvP", 200, 6),
+        MENDXP("Mend XP", "PvP", -1, -1),
+        XPBOTTLES("XP bottles", "PvP", 200, 52),
+        CRYSTALS("End crystals", "PvP", 200, 70),
+        OBSIDIAN("Obsidian", "PvP", 200, 88),
+        ANCHORS("Anchors", "PvP", 200, 106),
+        GLOWSTONE("Glowstone", "PvP", 200, 124),
+        COBWEBS("Cobwebs", "PvP", 200, 142),
+        EGAPPLES("Ench. gapples", "PvP", 200, 160),
+        CARROTS("Gold carrots", "PvP", 200, 178),
+        CHORUS("Chorus fruit", "PvP", 200, 196),
+        WATER("Water buckets", "PvP", 200, 214),
+        LAVA("Lava buckets", "PvP", 200, 232),
+        SPLASH("Splash pots", "PvP", 200, 250),
+        OFFHAND("Offhand", "PvP", 300, 52),
+        COOLDOWN("Attack charge", "PvP", 300, 70),
+        NEAREST("Nearest player", "PvP", 300, 88),
+        HUNGER("Food", "PvP", 300, 106),
+        MYHP("My health", "PvP", 300, 124),
+        ARMORPTS("Armor points", "PvP", 300, 142),
+        XPLEVEL("XP level", "PvP", 300, 160),
+        NETHER("Nether coords", "PvP", 300, 178),
+        LIGHT("Light level", "PvP", 300, 196),
+        FALL("Fall distance", "PvP", 300, 214),
+        PEARLCD("Pearl cooldown", "PvP", 300, 232),
+        WINGS("Cosmic wings", "Cosmetics", -1, -1),
+        HALO("Wizard hat", "Cosmetics", -1, -1),
+        PET("Planet pet", "Cosmetics", -1, -1);
         final String label, section;
         final int defX, defY;
         public boolean on = true;
         boolean bg = true, shadow = true, border, title = true;
-        int alpha = 2;
+        int alpha = 1;
         int x, y, color = 0, key = -1, w = 40, h = 12;
         float scale = 1;
         boolean held;
         Mod(String label, String section, int x, int y) {
             this.label = label; this.section = section; defX = x; defY = y; this.x = x; this.y = y;
             if (name().equals("ZOOM")) key = 67; // C
-            on = java.util.List.of("FPS", "COORDS", "PING", "KEYS", "HEALTH", "ZOOM").contains(name());
+            on = java.util.List.of("FPS", "COORDS", "PING", "KEYS", "HEALTH", "ZOOM", "ARMOR", "MENDXP", "WINGS", "HALO", "PET").contains(name());
         }
         boolean hud() { return defX >= 0; }
     }
 
     static final int RED = 0xFF9D4EDD;
-    static final int[] COLORS = {RED, 0xFFE9D5FF, 0xFFC084FC, 0xFFA855F7, 0xFF7C3AED, 0xFFD8B4FE, 0xFF9333EA, 0xFFB794F6};
+    static final int[] COLORS = {RED, 0xFFFFFFFF, 0xFFFF5566, 0xFFFFA040, 0xFFFFE066, 0xFF66E090, 0xFF55D5FF, 0xFFFF80D0};
     static int menuKey = 75; // K
     public static float zoom = 4;
     private static boolean menuHeld;
@@ -75,6 +107,7 @@ public class Ember implements ClientModInitializer {
                 mod.held = d;
             }
             if (mc.player == null) return;
+            cosmetics(mc);
             speed = Math.hypot(mc.player.getX() - lastX, mc.player.getZ() - lastZ) * 20;
             lastX = mc.player.getX(); lastZ = mc.player.getZ();
             if (Mod.SPRINT.on && free && mc.options.forwardKey.isPressed()) mc.player.setSprinting(mc.player.getHungerManager().getFoodLevel() > 6 && !mc.player.isSneaking() && !mc.player.horizontalCollision && !mc.player.isUsingItem());
@@ -86,7 +119,7 @@ public class Ember implements ClientModInitializer {
     private static final ArrayDeque<Long> clicks = new ArrayDeque<>();
     private static boolean clicking;
 
-    public static void hud(DrawContext c) {
+    public static void hud(DrawContext c, float td) {
         var mc = MinecraftClient.getInstance();
         long now = System.currentTimeMillis();
         boolean press = mc.currentScreen == null && GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), 0) == GLFW.GLFW_PRESS;
@@ -94,10 +127,12 @@ public class Ember implements ClientModInitializer {
         clicking = press;
         while (!clicks.isEmpty() && now - clicks.peek() > 1000) clicks.poll();
         if (mc.player == null || mc.options.hudHidden || mc.currentScreen instanceof EditScreen) return;
+        if (Mod.HEALTH.on && mc.options.getPerspective().isFirstPerson()) tags(c, mc, td);
         var font = mc.textRenderer;
         String tag = "COSMIC";
         for (Mod m : new Mod[]{Mod.SPRINT, Mod.NO_HURTCAM, Mod.ZOOM}) if (m.on) tag += " | " + m.label;
         int tx = c.getScaledWindowWidth() - font.getWidth(tag) - 6, ty = c.getScaledWindowHeight() - 16;
+        Space.planet(c, tx - 20, ty + 3, 6, (System.currentTimeMillis() % 1000000) / 1000f);
         c.fill(tx - 4, ty - 3, tx + font.getWidth(tag) + 4, ty + 11, 0xC0170B2B);
         c.drawText(font, tag, tx, ty, 0xFFD8B4FE, true);
         for (Mod m : Mod.values()) if (m.on && m.hud()) draw(c, m, false);
@@ -105,6 +140,138 @@ public class Ember implements ClientModInitializer {
             int x = c.getScaledWindowWidth() / 2, y = c.getScaledWindowHeight() / 2;
             c.fill(x - 1, y - 1, x + 1, y + 1, COLORS[Mod.CROSSHAIR.color]);
         }
+    }
+
+    // A tag above each player you can actually see: never invisible ones, never through walls.
+    private static void tags(DrawContext c, MinecraftClient mc, float td) {
+        var eye = mc.player.getCameraPosVec(td);
+        var fwd = mc.player.getRotationVec(td);
+        double yaw = Math.toRadians(mc.player.getYaw(td));
+        double rx = -Math.cos(yaw), rz = -Math.sin(yaw);
+        double ux = -rz * fwd.y, uy = rz * fwd.x - rx * fwd.z, uz = rx * fwd.y;
+        double fov = mc.options.getFov().getValue() / (zooming() ? zoom : 1f);
+        double focal = c.getScaledWindowHeight() / 2.0 / Math.tan(Math.toRadians(fov) / 2);
+        for (var p : mc.world.getPlayers()) {
+            if (p == mc.player || p.isInvisible() || !mc.player.canSee(p)) continue;
+            var d = p.getLerpedPos(td).add(0, p.getHeight() + 0.75, 0).subtract(eye);
+            double depth = d.dotProduct(fwd);
+            if (depth < 0.5 || depth > 48) continue;
+            int x = (int) (c.getScaledWindowWidth() / 2.0 + (d.x * rx + d.z * rz) * focal / depth);
+            int y = (int) (c.getScaledWindowHeight() / 2.0 - (d.x * ux + d.y * uy + d.z * uz) * focal / depth);
+            pill(c, x, y - 18, p.getHealth() + p.getAbsorptionAmount());
+        }
+    }
+
+    static void pill(DrawContext c, int cx, int y, float hp) {
+        var font = MinecraftClient.getInstance().textRenderer;
+        Mod m = Mod.HEALTH;
+        long t = System.currentTimeMillis();
+        int accent = COLORS[m.color] & 0xFFFFFF, w = 58, x = cx - w / 2;
+        y += (int) Math.round(Math.sin(t / 350.0) * 2);
+        int glow = (int) (60 + 40 * Math.sin(t / 250.0));
+        MenuScreen.round(c, x - 2, y - 2, w + 4, 23, glow / 2 << 24 | accent);
+        MenuScreen.round(c, x - 1, y - 1, w + 2, 21, 0xC0000000 | accent);
+        MenuScreen.round(c, x, y, w, 19, m.bg ? 0xF0000000 | back(m) & 0xFFFFFF : 0xF005020A);
+        String s = String.format("%.1f", hp);
+        int tx = cx - (font.getWidth(s) + 11) / 2;
+        c.drawText(font, "\u2764", tx, y + 4, 0xFF000000 | accent, false);
+        c.drawText(font, s, tx + 11, y + 4, 0xFFFFFFFF, true);
+        int bar = (int) ((w - 10) * Math.min(1f, hp / 20f));
+        c.fill(x + 5, y + 14, x + w - 5, y + 16, 0xFF2A1840);
+        c.fill(x + 5, y + 14, x + 5 + bar, y + 16, 0xFF000000 | accent);
+        int shine = (int) (t / 25 % (w - 10));
+        if (shine < bar - 3) c.fill(x + 5 + shine, y + 14, x + 8 + shine, y + 16, 0xC0FFFFFF);
+    }
+
+    static void box(DrawContext c, Mod m, int w, int h) {
+        int accent = COLORS[m.color] & 0xFFFFFF;
+        long t = System.currentTimeMillis();
+        MenuScreen.round(c, 0, 0, w, h, back(m));
+        c.fill(3, 0, w - 3, 1, 0xC0000000 | accent);
+        c.fill(3, h - 1, w - 3, h, 0x60000000 | accent);
+        for (int i = 0; i < 4; i++) {
+            int x = 3 + (i * 37 + m.ordinal() * 13) % Math.max(1, w - 6), y = 2 + (i * 11 + m.ordinal() * 3) % Math.max(1, h - 4);
+            int a = (int) (70 + 60 * Math.sin(t / 300.0 + i * 2 + m.ordinal()));
+            c.fill(x, y, x + 1, y + 1, a << 24 | 0xE9D5FF);
+        }
+        int shine = (int) ((t / 18 + m.ordinal() * 17) % (w + 40));
+        if (shine < w - 12) c.fill(3 + shine, 0, 9 + shine, 1, 0xFFFFFFFF);
+    }
+
+    // Mending repairs 2 durability per XP point. Target: the percentage of your healthiest piece.
+    private static void armor(DrawContext c, MinecraftClient mc, Mod m) {
+        var slots = new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        double best = 0;
+        for (var slot : slots) {
+            var it = mc.player.getEquippedStack(slot);
+            if (it.isDamageable()) best = Math.max(best, 1.0 - (double) it.getDamage() / it.getMaxDamage());
+        }
+        m.w = 126; m.h = 42;
+        if (m.bg) box(c, m, m.w, m.h);
+        var font = mc.textRenderer;
+        for (int i = 0; i < 4; i++) {
+            var it = mc.player.getEquippedStack(slots[i]);
+            int x = 18 + i * 30;
+            if (!it.isDamageable()) { c.drawCenteredTextWithShadow(font, "-", x, 18, 0xFF77668F); continue; }
+            int left = it.getMaxDamage() - it.getDamage();
+            int xp = (int) Math.ceil(Math.max(0, best * it.getMaxDamage() - left) / 2);
+            if (Mod.MENDXP.on) c.drawCenteredTextWithShadow(font, xp == 0 ? "OK" : xp + "xp", x, 3, xp == 0 ? 0xFF66E090 : 0xFFFFE066);
+            c.drawItem(it, x - 8, 13);
+            c.drawCenteredTextWithShadow(font, "" + left, x, 31, COLORS[m.color]);
+        }
+    }
+
+    private static String nearest(MinecraftClient mc) {
+        double best = 999;
+        for (var p : mc.world.getPlayers())
+            if (p != mc.player && !p.isInvisible() && mc.player.canSee(p)) best = Math.min(best, mc.player.distanceTo(p));
+        return best == 999 ? "-" : String.format("%.1fm", best);
+    }
+
+    private static String nether(MinecraftClient mc) {
+        double k = mc.world.getRegistryKey() == World.NETHER ? 8 : 0.125;
+        return String.format("Portal %.0f %.0f", mc.player.getX() * k, mc.player.getZ() * k);
+    }
+
+    // Client-side particle cosmetics, seen in third person (F5).
+    private static void cosmetics(MinecraftClient mc) {
+        if (mc.world == null || mc.options.getPerspective().isFirstPerson() || mc.player.isInvisible()) return;
+        var p = mc.player;
+        double yaw = Math.toRadians(p.bodyYaw), t = System.currentTimeMillis() / 1000.0;
+        double bx = Math.sin(yaw), bz = -Math.cos(yaw), sx = Math.cos(yaw), sz = Math.sin(yaw);
+        double x = p.getX(), y = p.getY(), z = p.getZ(), top = y + p.getHeight();
+        if (Mod.WINGS.on) for (int i = 1; i <= 12; i++) {
+            double k = i / 12.0, spread = k * 1.3, back = 0.25 + k * 0.2;
+            double lift = Math.sin(k * 2.7) * 0.7 + Math.sin(t * 4) * k * 0.35;
+            for (int side = -1; side <= 1; side += 2) {
+                double wx = x + bx * back + sx * side * spread, wz = z + bz * back + sz * side * spread;
+                dust(mc, wx, y + 1.25 + lift, wz, COLORS[Mod.WINGS.color]);
+                dust(mc, wx, y + 0.85 + lift * 0.8 + k * 0.2, wz, 0x5B21B6);
+                if (i % 2 == 0) dust(mc, wx, y + 1.05 + lift * 0.9 + k * 0.1, wz, 0x9D4EDD);
+            }
+        }
+        if (Mod.HALO.on) for (int ring = 0; ring < 5; ring++) {
+            double r = 0.45 - ring * 0.09;
+            int points = 18 - ring * 3;
+            for (int i = 0; i < points; i++) {
+                double a = i * Math.PI * 2 / points + t;
+                dust(mc, x + Math.cos(a) * r, top + 0.1 + ring * 0.13, z + Math.sin(a) * r, ring == 1 ? 0xFFFFFF : COLORS[Mod.HALO.color]);
+            }
+        }
+        if (Mod.PET.on) {
+            double px = x + Math.cos(t) * 1.2, py = y + 1.5 + Math.sin(t * 3) * 0.15, pz = z + Math.sin(t) * 1.2;
+            for (int i = 0; i < 16; i++) {
+                double h = 1 - i / 7.5, r = Math.sqrt(Math.max(0, 1 - h * h)) * 0.18, a = i * 2.4;
+                dust(mc, px + Math.cos(a) * r, py + h * 0.18, pz + Math.sin(a) * r, COLORS[Mod.PET.color]);
+                double o = i * Math.PI / 8 + t * 3;
+                dust(mc, px + Math.cos(o) * 0.36, py + Math.sin(o) * 0.08, pz + Math.sin(o) * 0.36, 0xE9D5FF);
+            }
+        }
+    }
+
+    private static void dust(MinecraftClient mc, double x, double y, double z, int rgb) {
+        var particle = mc.particleManager.addParticle(new DustParticleEffect(rgb & 0xFFFFFF, 0.55f), x, y, z, 0, 0, 0);
+        if (particle != null) particle.setMaxAge(2);
     }
 
     private static int count(MinecraftClient mc, Item item) {
@@ -165,14 +332,38 @@ public class Ember implements ClientModInitializer {
                 if (t != null) yield String.format("%s  %.1f HP", t.getName().getString(), t.getHealth() + t.getAbsorptionAmount());
                 yield "Target: none";
             }
+            case XPBOTTLES -> "XP bottles " + count(mc, Items.EXPERIENCE_BOTTLE);
+            case CRYSTALS -> "Crystals " + count(mc, Items.END_CRYSTAL);
+            case OBSIDIAN -> "Obsidian " + count(mc, Items.OBSIDIAN);
+            case ANCHORS -> "Anchors " + count(mc, Items.RESPAWN_ANCHOR);
+            case GLOWSTONE -> "Glowstone " + count(mc, Items.GLOWSTONE);
+            case COBWEBS -> "Cobwebs " + count(mc, Items.COBWEB);
+            case EGAPPLES -> "Egaps " + count(mc, Items.ENCHANTED_GOLDEN_APPLE);
+            case CARROTS -> "Carrots " + count(mc, Items.GOLDEN_CARROT);
+            case CHORUS -> "Chorus " + count(mc, Items.CHORUS_FRUIT);
+            case WATER -> "Water " + count(mc, Items.WATER_BUCKET);
+            case LAVA -> "Lava " + count(mc, Items.LAVA_BUCKET);
+            case SPLASH -> "Splash " + count(mc, Items.SPLASH_POTION);
+            case OFFHAND -> "Offhand " + (mc.player.getOffHandStack().isEmpty() ? "-" : mc.player.getOffHandStack().getName().getString());
+            case COOLDOWN -> "Attack " + (int) (mc.player.getAttackCooldownProgress(0.5f) * 100) + "%";
+            case NEAREST -> "Nearest " + nearest(mc);
+            case HUNGER -> "Food " + mc.player.getHungerManager().getFoodLevel() + " +" + (int) mc.player.getHungerManager().getSaturationLevel();
+            case MYHP -> String.format("HP %.1f", mc.player.getHealth() + mc.player.getAbsorptionAmount());
+            case ARMORPTS -> "Armor " + mc.player.getArmor();
+            case XPLEVEL -> "Level " + mc.player.experienceLevel;
+            case NETHER -> nether(mc);
+            case LIGHT -> "Light " + mc.world.getLightLevel(mc.player.getBlockPos());
+            case FALL -> String.format("Fall %.1f", (double) mc.player.fallDistance);
+            case PEARLCD -> "Pearl CD " + (int) (mc.player.getItemCooldownManager().getCooldownProgress(new ItemStack(Items.ENDER_PEARL), 0f) * 100) + "%";
             default -> null;
         };
-        if (s == null && m != Mod.KEYS) return;
+        if (s == null && m != Mod.KEYS && m != Mod.ARMOR) return;
         var mat = c.getMatrices();
         mat.pushMatrix();
         mat.translate((float) m.x, (float) m.y);
         mat.scale(m.scale, m.scale);
-        if (m == Mod.KEYS) {
+        if (m == Mod.ARMOR) armor(c, mc, m);
+        else if (m == Mod.KEYS) {
             var o = mc.options;
             key(c, m, "W", o.forwardKey.isPressed(), 20, 0, 18);
             key(c, m, "A", o.leftKey.isPressed(), 0, 20, 18);
@@ -186,18 +377,18 @@ public class Ember implements ClientModInitializer {
             if (!m.title && s.contains(" ")) s = s.substring(s.indexOf(' ') + 1);
             m.w = mc.textRenderer.getWidth(s) + 10;
             m.h = 16;
-            if (m.bg) c.fill(0, 0, m.w, m.h, back(m));
+            if (m.bg) box(c, m, m.w, m.h);
             if (m.border) c.fill(0, 0, 2, m.h, COLORS[m.color]);
             c.drawText(mc.textRenderer, s, 5, 4, COLORS[m.color], m.shadow);
         }
         mat.popMatrix();
     }
 
-    static int back(Mod m) { return (0x40 + m.alpha * 0x30) << 24 | 0x170B2B; }
+    static int back(Mod m) { return (0x28 + m.alpha * 0x30) << 24 | 0x05020A; }
 
     private static void key(DrawContext c, Mod m, String s, boolean pressed, int x, int y, int w) {
         var font = MinecraftClient.getInstance().textRenderer;
-        if (pressed || m.bg) c.fill(x, y, x + w, y + 18, pressed ? COLORS[m.color] : back(m));
+        if (pressed || m.bg) MenuScreen.round(c, x, y, w, 18, pressed ? COLORS[m.color] : back(m));
         if (m.border) c.fill(x, y + 17, x + w, y + 18, COLORS[m.color]);
         c.drawText(font, s, x + (w - font.getWidth(s)) / 2, y + 5, pressed ? 0xFF14141A : COLORS[m.color], m.shadow && !pressed);
     }

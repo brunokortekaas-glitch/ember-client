@@ -11,5 +11,5 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(InGameHud.class)
 public class InGameHudMixin {
     @Inject(method = "render", at = @At("TAIL"))
-    private void ember$hud(DrawContext c, RenderTickCounter t, CallbackInfo ci) { Ember.hud(c); }
+    private void ember$hud(DrawContext c, RenderTickCounter t, CallbackInfo ci) { Ember.hud(c, t.getTickProgress(false)); }
 }
